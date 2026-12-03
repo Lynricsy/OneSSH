@@ -256,3 +256,35 @@ func TestLoadCommandPolicy(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadPathPolicy(t *testing.T) {
+	t.Setenv("ONESSH_MASTER_KEY", strings.Repeat("01", 32))
+	t.Setenv("ONESSH_ADMIN_PASSWORD", "test-password")
+
+	t.Run("默认 off", func(t *testing.T) {
+		t.Setenv("ONESSH_PATH_POLICY", "")
+		t.Setenv("ONESSH_PATH_DENY", "")
+		cfg, err := Load()
+		if err != nil || cfg.PathPolicy.Active() {
+			t.Fatalf("默认路径策略 = %#v, %v", cfg.PathPolicy, err)
+		}
+	})
+	t.Run("deny 多行规则替换内置列表", func(t *testing.T) {
+		t.Setenv("ONESSH_PATH_POLICY", "deny")
+		t.Setenv("ONESSH_PATH_DENY", "# 注释\n/etc/ssh/\n\n~/.ssh/authorized_keys")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cfg.PathPolicy.Active() || len(cfg.PathPolicy.Deny) != 2 || cfg.PathPolicy.Deny[0] != "/etc/ssh" {
+			t.Fatalf("deny 路径策略 = %#v", cfg.PathPolicy)
+		}
+	})
+	t.Run("相对路径规则启动报错", func(t *testing.T) {
+		t.Setenv("ONESSH_PATH_POLICY", "deny")
+		t.Setenv("ONESSH_PATH_DENY", "etc/ssh")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ONESSH_PATH_DENY") {
+			t.Fatalf("相对路径规则应报错: %v", err)
+		}
+	})
+}

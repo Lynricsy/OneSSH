@@ -20,6 +20,7 @@ import (
 	"onessh/internal/jobs"
 	"onessh/internal/memoryx"
 	"onessh/internal/monitor"
+	"onessh/internal/pathpolicy"
 	"onessh/internal/searchx"
 	"onessh/internal/sshpool"
 	"onessh/internal/store"
@@ -40,6 +41,7 @@ type Server struct {
 	apps          *appCatalog
 	disabledTools toolgroups.Disabled
 	command       *commandPolicy
+	pathPolicy    pathpolicy.Policy
 }
 
 // Options 收拢 New 的可调参数：按组关闭工具属于实例级配置，再往位置参数上堆会让调用点
@@ -59,17 +61,19 @@ type Options struct {
 	CommandPolicy cmdpolicy.Policy
 	// CommandEnvKeys 在内置敏感环境变量之外额外拦截的键名。
 	CommandEnvKeys []string
+	// PathPolicy 是实例级文件写入路径策略，零值（off）表示不检查。
+	PathPolicy pathpolicy.Policy
 }
 
 func New(st *store.Store, pool *sshpool.Pool, bus *events.Bus, hosts *hostmanager.Manager, memory *memoryx.Engine, opts Options) *Server {
-	s := &Server{Store: st, Pool: pool, Events: bus, HostManager: hosts, Memory: memory, Exec: execx.New(opts.DataDir), disabledTools: opts.DisabledTools, command: newCommandPolicy(opts.CommandPolicy, opts.CommandEnvKeys)}
+	s := &Server{Store: st, Pool: pool, Events: bus, HostManager: hosts, Memory: memory, Exec: execx.New(opts.DataDir), disabledTools: opts.DisabledTools, command: newCommandPolicy(opts.CommandPolicy, opts.CommandEnvKeys), pathPolicy: opts.PathPolicy}
 	if err := st.RecoverInterruptedCommandRuns(context.Background(), time.Now().UnixMilli()); err != nil {
 		log.Printf("恢复中断的命令执行记录失败: %v", err)
 	}
 	s.Jobs = jobs.New(st, pool, s.Exec, bus)
 	s.Files = files.New(pool, s.Exec)
 	s.Monitor = monitor.New(st, pool, s.Exec, opts.PollInterval)
-	s.MCP = newProtocolServer(opts.PublicURL, serverInstructions(opts.DisabledTools, opts.CommandPolicy.Active()))
+	s.MCP = newProtocolServer(opts.PublicURL, serverInstructions(opts.DisabledTools, opts.CommandPolicy.Active(), opts.PathPolicy.Active()))
 	// 卡片资产在编译期内嵌，组装失败只可能是资产本身有问题，属于必须立刻暴露的构建错误。
 	apps, err := newAppCatalog(opts.MCPApps, opts.DisabledTools)
 	if err != nil {
@@ -124,6 +128,11 @@ func New(st *store.Store, pool *sshpool.Pool, bus *events.Bus, hosts *hostmanage
 		if len(opts.CommandPolicy.Deny) > 0 || len(opts.CommandPolicy.Allow) > 0 {
 			log.Printf("命令策略未启用（档位为空或 off）：已配置的规则不会生效")
 		}
+	}
+	if opts.PathPolicy.Active() {
+		log.Printf("已启用路径策略: %s（拒绝规则 %d 条）", opts.PathPolicy.Mode, len(opts.PathPolicy.Deny))
+	} else if len(opts.PathPolicy.Deny) > 0 {
+		log.Printf("路径策略未启用（档位为空或 off）：已配置的规则不会生效")
 	}
 	s.Monitor.Start(context.Background())
 	s.Jobs.StartMaintenance(context.Background())

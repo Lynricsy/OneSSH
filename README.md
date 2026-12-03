@@ -331,7 +331,31 @@ export ONESSH_COMMAND_ENV_KEYS='HTTP_PROXY,HTTPS_PROXY'
 
 被策略拒绝的调用不会创建命令执行记录或后台任务，审计中标为 `outcome=denied` 并记录 `deny_reason`（策略层级与拒绝原因：命中的规则，或白名单为空/未命中）。`GET /api/v1/audit?outcome=denied` 可筛选；WebUI「活动与审计」页把「策略拒绝」与执行失败分开显示，实时事件的 `tool_call` 载荷带 `denied=true`。服务器 `instructions` 也会说明「被拒绝不是连接失败，原样重试不会成功」，避免模型把策略拦截当成主机故障反复重连。
 
-**它不是安全边界。** 规则只匹配网关收到的原始命令/环境变量名，不做 shell 解析，也不理解引号拼接、变量展开、管道或 `sh -c`：`r""m -rf /`、`echo ... | base64 -d | sh` 等都能绕过。它拦的是手滑和明文 prompt injection 里明着写的危险命令，不防有意构造绕过的攻击者；后者应在目标机使用 `ForceCommand` 或受限账号。策略也不覆盖 `file_write`、`file_edit` 等其他破坏性能力，以及管理员使用的 WebUI 终端。`file_write` 与 `allow` 档组合有一条值得点破的链路：写 `/etc/environment` 或 `~/.pam_environment` 会在每次新 SSH 会话注入 `PATH`，让白名单命令执行攻击者放置的同名程序——需要封死这条链时，把 files 工具组一并禁用。
+**它不是安全边界。** 规则只匹配网关收到的原始命令/环境变量名，不做 shell 解析，也不理解引号拼接、变量展开、管道或 `sh -c`：`r""m -rf /`、`echo ... | base64 -d | sh` 等都能绕过。它拦的是手滑和明文 prompt injection 里明着写的危险命令，不防有意构造绕过的攻击者；后者应在目标机使用 `ForceCommand` 或受限账号。命令策略不覆盖 `file_write`、`file_edit` 等文件写入能力（由下面的路径策略负责），也不覆盖管理员使用的 WebUI 终端。`file_write` 与 `allow` 档组合有一条值得点破的链路：写 `/etc/environment` 或 `~/.pam_environment` 会在每次新 SSH 会话注入 `PATH`，让白名单命令执行攻击者放置的同名程序——需要封死这条链时，启用路径策略（内置规则已包含这两处），或把 files 工具组一并禁用。
+
+### 路径策略（护栏，不是沙箱）
+
+命令策略看不见文件工具：不开路径策略时，一次 `file_write` 就能写 `~/.ssh/authorized_keys`、`/etc/sudoers.d/…`、`/etc/cron.d/…`。路径策略在 `file_write` / `file_edit` 的 `path` 与 `file_transfer` 的 `dst_path` 真正写入之前判定目标路径；`file_read` 与 `file_transfer` 的源路径没有副作用，不在范围内，`exec` 的工作目录与输出重定向仍交给命令策略。
+
+| 档位 | 行为 |
+|---|---|
+| `off`（默认） | 完全不检查，不产生任何额外的 SFTP 请求，行为与引入策略之前一致 |
+| `deny` | 目标的字面路径或真实路径落在任一规则之下即拒绝；未配置 `ONESSH_PATH_DENY` 时使用内置规则 |
+
+```sh
+export ONESSH_PATH_POLICY=deny
+# 可选：一行一条，空行与 # 开头的行忽略；配置后整体替换内置规则
+export ONESSH_PATH_DENY='/etc/sudoers
+/etc/sudoers.d/
+~/.ssh/authorized_keys
+/srv/onessh/data/'
+```
+
+规则是绝对路径，或以 `~/` 开头（按目标主机的登录目录展开，即 SFTP 起始目录）；相对路径、`~user/…` 等写法启动即报错。匹配按路径分量：`/etc/ssh` 命中 `/etc/ssh` 与 `/etc/ssh/sshd_config`，不命中 `/etc/sshd`，末尾斜杠不影响语义。单列表上限 100 条、单条 512 字节。内置规则：`/etc/sudoers`、`/etc/sudoers.d`、`/etc/passwd`、`/etc/shadow`、`/etc/group`、`/etc/gshadow`、`/etc/pam.d`、`/etc/ssh`、`/etc/crontab`、`/etc/cron.d`、`/var/spool/cron`、`/etc/systemd/system`、`/etc/ld.so.preload`、`/etc/environment`、`/boot`、`/root`、`/proc`、`/sys`、`/dev`、`~/.ssh/authorized_keys`、`~/.ssh/authorized_keys2`、`~/.pam_environment`。需要让 Agent 维护 systemd 单元等场景时，复制这份列表删掉对应条目后写进 `ONESSH_PATH_DENY`。
+
+**符号链接与 `..`**：只比字面路径时，远端先 `ln -s /etc /tmp/x` 再写 `/tmp/x/sudoers` 就能绕过。启用后网关会经 SFTP 逐级 `lstat` / `readlink` 解析出目标的真实路径（不依赖各家实现语义不一的 SFTP `REALPATH`），`..` 按链接目标的真实父目录回退，不存在的目录按写入时 `MkdirAll` 会新建的普通目录处理；字面路径与真实路径任一命中即拒绝，`~` 规则同时按登录目录的字面与真实形态展开。每级前缀的 `lstat` 并发发出，常见路径只多一个 SFTP 往返，遇到符号链接再多一轮。真实路径解析失败（权限不足、链接环）时按拒绝处理；连不上主机仍照常报连接错误。
+
+**边界**：判定与写入之间远端仍可能被改动（TOCTOU），`exec` 也能写任何文件，所以它和命令策略一样只拦误操作与明文 prompt injection，不是沙箱。规则按目标主机上的路径匹配，不会自动包含 OneSSH 自己的数据目录——网关本身也被纳管时，把宿主机上数据卷的实际路径（例如 Docker 卷的挂载源，而不是容器内的 `/data`）加进 `ONESSH_PATH_DENY`，避免 Agent 用 `file_write` 改写 `onessh.db` 或主密钥文件。WebUI 的文件接口属于管理员操作，不受路径策略约束。被拒绝的调用审计为 `outcome=denied`，`deny_reason` 以「路径策略」开头；服务器 `instructions` 也会告诉模型不要改用符号链接或别名路径重试。
 
 ### 给 Agent 的说明层
 
@@ -369,6 +393,8 @@ export ONESSH_COMMAND_ENV_KEYS='HTTP_PROXY,HTTPS_PROXY'
 | `ONESSH_COMMAND_DENY` | | — | 换行分隔的 Go 正则，一行一条，空行与 `#` 注释忽略；按子串匹配，判定同时覆盖命令原文、去首尾空白与 NUL 截断前缀。`deny` 档命中即拒绝，`allow` 档下仍优先拒绝。非法正则启动报错。单列表上限 100 条、单条上限 512 字节 |
 | `ONESSH_COMMAND_ALLOW` | | — | 换行分隔的 Go 正则，自动按整条命令锚定（无需手写 `^…$`，写了也不冲突）并拒绝含 NUL 字节的命令；`.` 不跨行，多行命令（如 heredoc）用 `(?s)`。`allow` 档必须命中才放行，空白名单拒绝全部命令。`off`/`deny` 档不使用。单列表上限 100 条、单条上限 512 字节 |
 | `ONESSH_COMMAND_ENV_KEYS` | | — | 逗号分隔的额外敏感环境变量名，追加到内置键表；大小写不敏感 |
+| `ONESSH_PATH_POLICY` | | `off` | 文件写入路径策略档位：`off` / `deny`；未知值启动报错。见「路径策略」 |
+| `ONESSH_PATH_DENY` | | 内置规则 | 换行分隔的受保护路径，一行一条，空行与 `#` 注释忽略；绝对路径或 `~/` 开头，按路径分量匹配字面路径与远端解析出的真实路径。配置后整体替换内置规则。单列表上限 100 条、单条上限 512 字节 |
 | `ONESSH_EMBEDDING_API_URL` | | — | OpenAI 兼容 API 根地址，如 `https://api.example.com/v1`；需同时设置模型才启用 |
 | `ONESSH_EMBEDDING_API_KEY` | | — | embedding 服务 Bearer 密钥；服务不需要鉴权时可留空 |
 | `ONESSH_EMBEDDING_MODEL` | | — | embedding 模型名；换模型后旧向量自然不参与召回 |

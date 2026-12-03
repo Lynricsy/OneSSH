@@ -11,6 +11,7 @@ import (
 
 	"onessh/internal/cmdpolicy"
 	"onessh/internal/execx"
+	"onessh/internal/pathpolicy"
 	"onessh/internal/toolgroups"
 )
 
@@ -31,6 +32,8 @@ type Config struct {
 	// 之外额外拦截的键名。
 	CommandPolicy  cmdpolicy.Policy
 	CommandEnvKeys []string
+	// PathPolicy 是实例级文件写入路径策略，默认 off。
+	PathPolicy pathpolicy.Policy
 }
 
 func Load() (Config, error) {
@@ -100,6 +103,12 @@ func Load() (Config, error) {
 			return cfg, fmt.Errorf("ONESSH_COMMAND_ENV_KEYS 含非法环境变量名 %q：必须是 [A-Za-z_][A-Za-z0-9_]*", key)
 		}
 	}
+	// 路径规则与命令规则同一种多行写法；deny 档未配置规则时使用内置列表，配置后整体替换。
+	pathPolicy, err := pathpolicy.Parse(os.Getenv("ONESSH_PATH_POLICY"), cmdpolicy.SplitRules(os.Getenv("ONESSH_PATH_DENY")))
+	if err != nil {
+		return cfg, fmt.Errorf("ONESSH_PATH_POLICY/ONESSH_PATH_DENY %w", err)
+	}
+	cfg.PathPolicy = pathPolicy
 	seconds, err := strconv.Atoi(envDefault("ONESSH_POLL_INTERVAL", "60"))
 	if err != nil || seconds < 0 {
 		return cfg, fmt.Errorf("ONESSH_POLL_INTERVAL 必须是非负整数")

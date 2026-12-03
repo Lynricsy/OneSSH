@@ -2,6 +2,12 @@
 
 本文件记录 OneSSH 的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/)。
 
+## [Unreleased]
+
+### 新增
+
+- 文件写入路径策略：`ONESSH_PATH_POLICY=off|deny` 配合 `ONESSH_PATH_DENY`（一行一条绝对路径或 `~/` 路径，按路径分量匹配；未配置时使用内置的提权/持久化落点列表，配置后整体替换），默认 `off` 保持现有行为。`file_write` / `file_edit` 的目标路径与 `file_transfer` 的 `dst_path` 在写入前判定；启用后经 SFTP 逐级 `lstat` / `readlink` 在远端解析真实路径，字面或真实路径任一命中即拒绝，符号链接与 `..` 穿越不能绕过，解析失败按拒绝处理。拒绝审计为 `outcome=denied`，服务器 `instructions` 同步说明拒绝语义（[#40](https://github.com/Lynricsy/OneSSH/issues/40)）。
+
 ## [0.1.22] - 2026-11-26
 
 ### 新增
