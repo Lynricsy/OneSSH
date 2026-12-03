@@ -1,7 +1,6 @@
 package webapi
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -22,15 +22,33 @@ import (
 // 主机地理位置：控制台「分布地图」用。
 //
 // 定位只用到主机的公网 IP，结果缓存在 host_geo 表里；表由这里按需建立而不走迁移，
-// 回退到旧版本二进制时多出的这张表不会影响任何东西。ONESSH_GEOIP=off 可完全关闭对外查询，
-// 此时只显示手动标注的位置。
+// 回退到旧版本二进制时多出的这张表不会影响任何东西。对外查询默认关闭：设置 ONESSH_GEOIP=on
+// 才会经 HTTPS 把公网 IP 发给 ipwho.is 定位；关闭时只显示手动标注的位置（及本地判断的内网地址），
+// 历史缓存的自动结果也不返回。
 
 const (
 	geoAutoTTL    = 30 * 24 * time.Hour
 	geoRetryTTL   = time.Hour
 	geoOriginTTL  = 6 * time.Hour
 	geoHTTPTimout = 8 * time.Second
+	// ipwho.is 免费档没有批量接口，逐个查询时限制并发，避免一次刷新打出过多请求
+	geoLookupConcurrency = 4
+	geoLookupFields      = "success,message,ip,country,country_code,region,city,latitude,longitude,timezone,connection"
+	geoDisabledHint      = "自动定位未启用（设置 ONESSH_GEOIP=on 开启），可手动标注位置"
 )
+
+// geoLookupURL 是定位服务地址：ipwho.is 无需 key 且支持 HTTPS。测试里替换成本地桩。
+var geoLookupURL = "https://ipwho.is/"
+
+// geoIPEnabled 判断是否开启自动定位：默认关闭，ONESSH_GEOIP=on（兼容 1 / true，不区分大小写）
+// 才会把主机公网 IP 发给第三方定位服务。
+func geoIPEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ONESSH_GEOIP"))) {
+	case "on", "1", "true":
+		return true
+	}
+	return false
+}
 
 type GeoInfo struct {
 	HostID      int64   `json:"host_id"`
@@ -55,9 +73,10 @@ type GeoInfo struct {
 }
 
 type geoResponse struct {
-	Enabled bool      `json:"enabled"`
-	Origin  *GeoInfo  `json:"origin"`
-	Hosts   []GeoInfo `json:"hosts"`
+	// AutoLookup 表示是否启用了自动定位（ONESSH_GEOIP=on）；为 false 时只有手动标注的位置
+	AutoLookup bool      `json:"auto_lookup"`
+	Origin     *GeoInfo  `json:"origin"`
+	Hosts      []GeoInfo `json:"hosts"`
 }
 
 type geoLatency struct {
@@ -96,7 +115,7 @@ func (a *API) geo() (*geoService, error) {
 		svc = &geoService{
 			db:      a.Store.DB,
 			client:  &http.Client{Timeout: geoHTTPTimout},
-			enabled: !strings.EqualFold(strings.TrimSpace(os.Getenv("ONESSH_GEOIP")), "off"),
+			enabled: geoIPEnabled(),
 		}
 		geoInstances[a.Store.DB] = svc
 	}
@@ -178,62 +197,87 @@ func resolveIP(ctx context.Context, addr string) (net.IP, error) {
 	return nil, errors.New("域名没有解析结果")
 }
 
-type ipAPIResult struct {
-	Status      string  `json:"status"`
+type ipwhoResult struct {
+	Success     bool    `json:"success"`
 	Message     string  `json:"message"`
-	Query       string  `json:"query"`
+	IP          string  `json:"ip"`
 	Country     string  `json:"country"`
-	CountryCode string  `json:"countryCode"`
-	RegionName  string  `json:"regionName"`
+	CountryCode string  `json:"country_code"`
+	Region      string  `json:"region"`
 	City        string  `json:"city"`
-	Lat         float64 `json:"lat"`
-	Lon         float64 `json:"lon"`
-	Timezone    string  `json:"timezone"`
-	ISP         string  `json:"isp"`
-	Org         string  `json:"org"`
-	AS          string  `json:"as"`
+	Latitude    float64 `json:"latitude"`
+	Longitude   float64 `json:"longitude"`
+	Timezone    struct {
+		ID string `json:"id"`
+	} `json:"timezone"`
+	Connection struct {
+		ASN int64  `json:"asn"`
+		Org string `json:"org"`
+		ISP string `json:"isp"`
+	} `json:"connection"`
 }
 
-const ipAPIFields = "status,message,query,country,countryCode,regionName,city,lat,lon,timezone,isp,org,as"
-
-func (r ipAPIResult) apply(x *GeoInfo) {
-	x.CountryCode, x.Country, x.Region, x.City = strings.ToUpper(r.CountryCode), r.Country, r.RegionName, r.City
-	x.Lat, x.Lon, x.Timezone, x.ISP, x.Org, x.ASN = r.Lat, r.Lon, r.Timezone, r.ISP, r.Org, r.AS
-}
-
-// lookupBatch 用 ip-api 的批量接口一次定位最多 100 个 IP（中文地名）。
-// 免费接口只有 http：传出去的只是服务器公网 IP，不含任何凭据。
-func (g *geoService) lookupBatch(ctx context.Context, ips []string) (map[string]ipAPIResult, error) {
-	out := map[string]ipAPIResult{}
-	for start := 0; start < len(ips); start += 100 {
-		end := min(start+100, len(ips))
-		body, _ := json.Marshal(ips[start:end])
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ip-api.com/batch?lang=zh-CN&fields="+ipAPIFields, bytes.NewReader(body))
-		if err != nil {
-			return out, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := g.client.Do(req)
-		if err != nil {
-			return out, err
-		}
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		if err != nil {
-			return out, err
-		}
-		if resp.StatusCode != http.StatusOK {
-			return out, fmt.Errorf("ip-api 返回 HTTP %d", resp.StatusCode)
-		}
-		var list []ipAPIResult
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return out, err
-		}
-		for _, item := range list {
-			out[item.Query] = item
-		}
+func (r ipwhoResult) apply(x *GeoInfo) {
+	x.CountryCode, x.Country, x.Region, x.City = strings.ToUpper(r.CountryCode), r.Country, r.Region, r.City
+	x.Lat, x.Lon, x.Timezone, x.ISP, x.Org = r.Latitude, r.Longitude, r.Timezone.ID, r.Connection.ISP, r.Connection.Org
+	x.ASN = ""
+	if r.Connection.ASN > 0 {
+		// 形如「AS15169 Google LLC」，与地图详情里原有的展示一致
+		x.ASN = strings.TrimSpace(fmt.Sprintf("AS%d %s", r.Connection.ASN, r.Connection.Org))
 	}
-	return out, nil
+}
+
+// lookupOne 经 HTTPS 定位一个 IP（中文地名）；ip 为空时定位网关自身的出口 IP。
+// 传出去的只是服务器公网 IP，不含任何凭据。
+func (g *geoService) lookupOne(ctx context.Context, ip string) (ipwhoResult, error) {
+	var r ipwhoResult
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, geoLookupURL+url.PathEscape(ip)+"?lang=zh-CN&fields="+geoLookupFields, nil)
+	if err != nil {
+		return r, err
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return r, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return r, fmt.Errorf("ipwho.is 返回 HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&r); err != nil {
+		return r, err
+	}
+	return r, nil
+}
+
+// lookupBatch 并发定位一批 IP，结果按查询时的 IP 归档；返回拿到响应的结果与遇到的第一个错误。
+func (g *geoService) lookupBatch(ctx context.Context, ips []string) (map[string]ipwhoResult, error) {
+	out := make(map[string]ipwhoResult, len(ips))
+	var (
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		firstErr error
+	)
+	sem := make(chan struct{}, geoLookupConcurrency)
+	for _, ip := range ips {
+		wg.Add(1)
+		go func(ip string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			r, err := g.lookupOne(ctx, ip)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				return
+			}
+			out[ip] = r
+		}(ip)
+	}
+	wg.Wait()
+	return out, firstErr
 }
 
 // lookupSelf 定位网关自身的出口 IP，用作地图上连线的起点。
@@ -243,23 +287,14 @@ func (g *geoService) lookupSelf(ctx context.Context) (*GeoInfo, error) {
 	if g.origin != nil && time.Since(time.Unix(g.origin.UpdatedAt, 0)) < geoOriginTTL {
 		return g.origin, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://ip-api.com/json/?lang=zh-CN&fields="+ipAPIFields, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := g.client.Do(req)
+	r, err := g.lookupOne(ctx, "")
 	if err != nil {
 		return g.origin, err
 	}
-	defer resp.Body.Close()
-	var r ipAPIResult
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&r); err != nil {
-		return g.origin, err
-	}
-	if r.Status != "success" {
+	if !r.Success {
 		return g.origin, errors.New(r.Message)
 	}
-	x := &GeoInfo{Host: "OneSSH 网关", IP: r.Query, Source: "origin", UpdatedAt: time.Now().Unix()}
+	x := &GeoInfo{Host: "OneSSH 网关", IP: r.IP, Source: "origin", UpdatedAt: time.Now().Unix()}
 	r.apply(x)
 	g.origin = x
 	return x, nil
@@ -321,8 +356,9 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if ips[i].err != nil {
-			// 解析失败时保留上一次的定位结果，只附上错误，免得 DNS 抖一下地图上就少一个点
-			if has && prev.Source == "auto" {
+			// 解析失败时保留上一次的定位结果，只附上错误，免得 DNS 抖一下地图上就少一个点；
+			// 自动定位关闭时不沿用历史自动结果
+			if g.enabled && has && prev.Source == "auto" {
 				prev.Host, prev.Addr, prev.Archived, prev.Error = host.Name, host.Addr, view.Archived, "地址解析失败："+ips[i].err.Error()
 				result[i] = prev
 				continue
@@ -339,16 +375,17 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 			_ = g.save(ctx, base)
 			continue
 		}
+		if !g.enabled {
+			// 关闭时只返回手动标注：库里残留的历史自动结果也不返回，更不发起查询
+			base.Source, base.Error = "unresolved", geoDisabledHint
+			result[i] = base
+			continue
+		}
 		age := now.Sub(time.Unix(prev.UpdatedAt, 0))
 		fresh := has && prev.IP == base.IP && ((prev.Source == "auto" && age < geoAutoTTL) || (prev.Source == "unresolved" && age < geoRetryTTL))
 		if fresh && !force {
 			prev.Host, prev.Addr, prev.Archived = host.Name, host.Addr, view.Archived
 			result[i] = prev
-			continue
-		}
-		if !g.enabled {
-			base.Source, base.Error = "unresolved", "自动定位已关闭（ONESSH_GEOIP=off），可手动标注位置"
-			result[i] = base
 			continue
 		}
 		result[i] = base
@@ -369,7 +406,7 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 		for _, i := range pending {
 			x := result[i]
 			x.UpdatedAt = now.Unix()
-			if hit, ok := found[x.IP]; ok && hit.Status == "success" {
+			if hit, ok := found[x.IP]; ok && hit.Success {
 				hit.apply(&x)
 				x.Source, x.Error = "auto", ""
 			} else if prev, has := cached[x.HostID]; has && prev.Source == "auto" && prev.IP == x.IP {
@@ -410,7 +447,7 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := geoResponse{Enabled: g.enabled, Hosts: result}
+	out := geoResponse{AutoLookup: g.enabled, Hosts: result}
 	// 手动设置过网关位置时以它为准：走代理 / VPN 时自动检测到的只是代理出口
 	if manual, ok := cached[originHostID]; ok {
 		manual.Host = "OneSSH 网关"
@@ -459,8 +496,12 @@ func (a *API) geoManual(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// 与 geoList 共用 resolveMu：进行中的刷新持有旧缓存，若与这里并发，它稍后的自动保存会覆盖刚写入的手动标注
 	if r.Method == http.MethodDelete {
-		if _, err := g.db.ExecContext(r.Context(), `DELETE FROM host_geo WHERE host_id=?`, id); err != nil {
+		g.resolveMu.Lock()
+		_, err = g.db.ExecContext(r.Context(), `DELETE FROM host_geo WHERE host_id=?`, id)
+		g.resolveMu.Unlock()
+		if err != nil {
 			apiError(w, 500, err)
 			return
 		}
@@ -495,7 +536,10 @@ func (a *API) geoManual(w http.ResponseWriter, r *http.Request) {
 			x.IP = ip.String()
 		}
 	}
-	if err := g.save(r.Context(), x); err != nil {
+	g.resolveMu.Lock()
+	err = g.save(r.Context(), x)
+	g.resolveMu.Unlock()
+	if err != nil {
 		apiError(w, 500, err)
 		return
 	}

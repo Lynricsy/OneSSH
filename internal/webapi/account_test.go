@@ -124,7 +124,7 @@ func TestAccountResetFromEnv(t *testing.T) {
 	auth := NewAdminAuth("Env-pass1", bytes.Repeat([]byte{3}, 32))
 	_ = auth.UseStore(st.DB)
 	_ = auth.setSetting("password_hash", "$2a$12$invalidhashinvalidhashinvalidhashinvalidhashinvalidha")
-	if auth.checkPassword("Env-pass1") {
+	if ok, err := auth.checkPassword("Env-pass1"); err != nil || ok {
 		t.Fatal("有自定义密码时不应接受环境变量密码")
 	}
 	t.Setenv("ONESSH_ADMIN_RESET", "1")
@@ -132,8 +132,26 @@ func TestAccountResetFromEnv(t *testing.T) {
 	if err := reset.UseStore(st.DB); err != nil {
 		t.Fatal(err)
 	}
-	if !reset.checkPassword("Env-pass1") {
+	if ok, err := reset.checkPassword("Env-pass1"); err != nil || !ok {
 		t.Fatal("ONESSH_ADMIN_RESET 后应恢复环境变量密码")
+	}
+}
+
+// 读不到密码摘要（库故障）时必须拒绝登录，不能退回环境变量密码。
+func TestLoginRejectsWhenSettingUnreadable(t *testing.T) {
+	auth, _ := newStoreAuth(t)
+	if err := auth.setSetting("password_hash", "$2a$12$invalidhashinvalidhashinvalidhashinvalidhashinvalidha"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.db.Exec(`DROP TABLE admin_settings`); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/login", strings.NewReader(`{"password":"Env-pass1"}`))
+	req.RemoteAddr = "192.0.2.9:1"
+	rec := httptest.NewRecorder()
+	auth.Login(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("读库失败时应拒绝登录（503），得到 %d %s", rec.Code, rec.Body.String())
 	}
 }
 

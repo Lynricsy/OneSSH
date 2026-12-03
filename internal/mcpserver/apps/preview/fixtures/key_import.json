@@ -8,7 +8,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\n  \"id\": 5,\n  \"name\": \"db-rsa\",\n  \"type\": \"ssh-rsa\",\n  \"fingerprint\": \"SHA256:Q1b8mJmZ0YV2nZr5Gkq4cJ9yQm2fT8pWv3xLk0aHs6c\",\n  \"public_key\": \"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDpreviewonly db-rsa\",\n  \"created_at\": 1795413035,\n  \"used_by\": [\n    \"db-main\"\n  ]\n}"
+        "text": "{\n  \"id\": 5,\n  \"name\": \"db-rsa\",\n  \"type\": \"ssh-rsa\",\n  \"fingerprint\": \"SHA256:Q1b8mJmZ0YV2nZr5Gkq4cJ9yQm2fT8pWv3xLk0aHs6c\",\n  \"public_key\": \"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDpreviewonly db-rsa\",\n  \"created_at\": 1796049442,\n  \"used_by\": [\n    \"db-main\"\n  ]\n}"
       }
     ],
     "structuredContent": {
@@ -17,14 +17,13 @@
       "type": "ssh-rsa",
       "fingerprint": "SHA256:Q1b8mJmZ0YV2nZr5Gkq4cJ9yQm2fT8pWv3xLk0aHs6c",
       "public_key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDpreviewonly db-rsa",
-      "created_at": 1795413035,
+      "created_at": 1796049442,
       "used_by": [
         "db-main"
       ]
     },
     "isError": false
   },
-  "title": "上传私钥",
   "error": {
     "content": [
       {
@@ -33,5 +32,11 @@
       }
     ],
     "isError": true
+  },
+  "title": "上传私钥",
+  "error_input": {
+    "name": "db-rsa",
+    "from_host": "db-main",
+    "from_path": "~/.ssh/id_rsa.pub"
   }
 }

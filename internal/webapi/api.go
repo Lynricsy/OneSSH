@@ -260,54 +260,15 @@ func (a *API) keys(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, err)
 		return
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" {
-		apiError(w, 400, errors.New("密钥名称不能为空"))
-		return
-	}
-	var private []byte
-	var public string
-	switch in.Mode {
-	case "generate":
-		var err error
-		private, public, err = sshkeys.Generate(in.Name)
-		if err != nil {
-			apiError(w, 500, err)
-			return
-		}
-	case "import":
-		var err error
-		private, public, err = importPrivateKey([]byte(in.PrivateKey), []byte(in.Passphrase), in.Name)
-		if err != nil {
-			apiError(w, 400, err)
-			return
-		}
-	default:
-		apiError(w, 400, fmt.Errorf("mode 必须是 generate 或 import"))
-		return
-	}
-	enc, err := a.Box.Seal(private)
-	for i := range private {
-		private[i] = 0
-	}
+	// 校验、加密与错误分类统一交给 hostmanager.CreateKey，与 MCP key_generate / key_import 一致
+	key, err := a.Hosts.CreateKey(r.Context(), hostmanager.KeyInput{
+		Name: in.Name, Mode: in.Mode, PrivateKey: []byte(in.PrivateKey), Passphrase: []byte(in.Passphrase),
+	})
 	if err != nil {
-		apiError(w, 500, err)
-		return
-	}
-	key, err := a.Store.CreateKey(r.Context(), in.Name, enc, public)
-	if err != nil {
-		apiError(w, 409, err)
+		apiError(w, hostErrorStatus(err), err)
 		return
 	}
 	jsonOut(w, 201, key)
-}
-
-// importPrivateKey 解析导入的私钥，返回待加密入库的私钥与 authorized_keys 格式公钥。
-// 未加密私钥原样保存，此时 passphrase 被忽略；受口令保护的私钥在这里解密并重新编码为
-// 无口令 OpenSSH 格式：静态保护交给 OneSSH 主密钥，连接阶段仍走 ssh.ParsePrivateKey，口令不落库。
-// 具体规则（BOM/CRLF 容错、公钥与 .ppk 识别、口令解密）集中在 sshkeys，MCP 的 key_import 共用同一套。
-func importPrivateKey(pemBytes, passphrase []byte, comment string) ([]byte, string, error) {
-	return sshkeys.Import(pemBytes, passphrase, comment)
 }
 func (a *API) key(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r, "id")

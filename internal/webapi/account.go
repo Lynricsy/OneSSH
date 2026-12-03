@@ -70,7 +70,11 @@ func (a *AdminAuth) UseStore(db *sql.DB) error {
 		_, _ = db.Exec(`DELETE FROM admin_sessions`)
 		log.Printf("ONESSH_ADMIN_RESET：管理员密码已恢复为 ONESSH_ADMIN_PASSWORD，所有登录会话已注销")
 	}
-	if a.setting("username") == "" {
+	name, err := a.setting("username")
+	if err != nil {
+		return err
+	}
+	if name == "" {
 		if err := a.setSetting("username", defaultUsername); err != nil {
 			return err
 		}
@@ -79,13 +83,18 @@ func (a *AdminAuth) UseStore(db *sql.DB) error {
 	return nil
 }
 
-func (a *AdminAuth) setting(key string) string {
+// setting 读取一项账户设置：未设置（含无状态模式）返回空串和 nil，读库失败原样返回错误。
+// 调用方必须区分两者：把「暂时读不到」当成「未设置」会让密码校验退回环境变量密码。
+func (a *AdminAuth) setting(key string) (string, error) {
 	if a.db == nil {
-		return ""
+		return "", nil
 	}
 	var v string
-	_ = a.db.QueryRow(`SELECT value FROM admin_settings WHERE key=?`, key).Scan(&v)
-	return v
+	err := a.db.QueryRow(`SELECT value FROM admin_settings WHERE key=?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
 }
 
 func (a *AdminAuth) setSetting(key, value string) error {
@@ -94,18 +103,25 @@ func (a *AdminAuth) setSetting(key, value string) error {
 }
 
 // Username 返回当前管理员用户名；无状态模式下固定为 admin。
+// 只用于展示与用户名比对，读库失败时按默认名处理：真正的准入由 checkPassword 把关。
 func (a *AdminAuth) Username() string {
-	if name := a.setting("username"); name != "" {
+	if name, _ := a.setting("username"); name != "" {
 		return name
 	}
 	return defaultUsername
 }
 
-func (a *AdminAuth) checkPassword(pw string) bool {
-	if hash := a.setting("password_hash"); hash != "" {
-		return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
+// checkPassword 校验管理员密码。读不到库里的密码摘要时返回错误，调用方必须拒绝登录，
+// 不能退回环境变量密码：否则一次数据库故障就会让控制台里已替换掉的旧密码重新生效。
+func (a *AdminAuth) checkPassword(pw string) (bool, error) {
+	hash, err := a.setting("password_hash")
+	if err != nil {
+		return false, err
 	}
-	return subtle.ConstantTimeCompare([]byte(pw), []byte(a.password)) == 1
+	if hash != "" {
+		return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil, nil
+	}
+	return subtle.ConstantTimeCompare([]byte(pw), []byte(a.password)) == 1, nil
 }
 
 func newSessionID() (string, error) {
@@ -175,7 +191,13 @@ func (a *AdminAuth) Login(w http.ResponseWriter, r *http.Request) {
 	in.Username = strings.TrimSpace(in.Username)
 	// 用户名不区分大小写；不传用户名只校验密码（兼容旧客户端与脚本）
 	userOK := in.Username == "" || strings.EqualFold(in.Username, a.Username())
-	passOK := a.checkPassword(in.Password)
+	passOK, err := a.checkPassword(in.Password)
+	if err != nil {
+		log.Printf("读取管理员密码失败，拒绝本次登录：%v", err)
+		a.recordLogin(r, in.Username, false, "store_error")
+		http.Error(w, "账户存储暂时不可用，请稍后再试", http.StatusServiceUnavailable)
+		return
+	}
 	if !userOK || !passOK {
 		a.recordLoginFailure(ip, now)
 		reason := "bad_password"
@@ -228,8 +250,9 @@ func (a *AdminAuth) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 var (
-	touchMu   sync.Mutex
-	lastTouch = map[string]time.Time{}
+	touchMu     sync.Mutex
+	lastTouch   = map[string]time.Time{}
+	touchPruned time.Time
 )
 
 // session 校验 cookie，返回会话令牌的摘要（无状态模式下为空串）。
@@ -268,6 +291,16 @@ func (a *AdminAuth) session(r *http.Request) (string, bool) {
 	stale := now.Sub(lastTouch[hash]) >= sessionTouchEvery
 	if stale {
 		lastTouch[hash] = now
+	}
+	// 超过节流窗口的条目与不存在等价，每个窗口顺手清一次：已登出、被注销或过期的会话
+	// 不会再刷新，最迟一个窗口后就从表里消失，表大小只取决于近期活跃的会话数
+	if now.Sub(touchPruned) >= sessionTouchEvery {
+		for h, t := range lastTouch {
+			if now.Sub(t) >= sessionTouchEvery {
+				delete(lastTouch, h)
+			}
+		}
+		touchPruned = now
 	}
 	touchMu.Unlock()
 	if stale {
@@ -339,10 +372,20 @@ func (a *AdminAuth) registerAccount(mux *http.ServeMux) {
 
 func (a *AdminAuth) accountGet(w http.ResponseWriter, r *http.Request) {
 	info := accountInfo{Username: a.Username(), PasswordSource: "env", StoreEnabled: a.db != nil, Sessions: []accountSession{}, Logins: []accountLogin{}}
-	if a.setting("password_hash") != "" {
+	hash, err := a.setting("password_hash")
+	if err != nil {
+		apiError(w, 500, err)
+		return
+	}
+	if hash != "" {
 		info.PasswordSource = "custom"
 	}
-	info.PasswordChangedAt, _ = strconv.ParseInt(a.setting("password_changed_at"), 10, 64)
+	changedAt, err := a.setting("password_changed_at")
+	if err != nil {
+		apiError(w, 500, err)
+		return
+	}
+	info.PasswordChangedAt, _ = strconv.ParseInt(changedAt, 10, 64)
 	if a.db != nil {
 		current := currentSession(r)
 		rows, err := a.db.Query(`SELECT id,pub,created_at,last_seen,expires_at,ip,user_agent,remember FROM admin_sessions WHERE expires_at >= ? ORDER BY last_seen DESC`, a.now().Unix())
@@ -428,7 +471,12 @@ func (a *AdminAuth) accountPassword(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 429, errors.New("失败次数过多，请稍后再试"))
 		return
 	}
-	if !a.checkPassword(in.Current) {
+	ok, err := a.checkPassword(in.Current)
+	if err != nil {
+		apiError(w, 500, err)
+		return
+	}
+	if !ok {
 		a.recordLoginFailure(ip, a.now())
 		a.recordLogin(r, a.Username(), false, "bad_current_password")
 		apiError(w, 403, errors.New("当前密码不正确"))
@@ -453,7 +501,11 @@ func (a *AdminAuth) accountPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = a.setSetting("password_changed_at", strconv.FormatInt(a.now().Unix(), 10))
 	// 改密码 = 其它设备一律下线，只保留正在操作的这个会话
-	res, _ := a.db.Exec(`DELETE FROM admin_sessions WHERE id <> ?`, currentSession(r))
+	res, err := a.db.Exec(`DELETE FROM admin_sessions WHERE id <> ?`, currentSession(r))
+	if err != nil {
+		apiError(w, 500, err)
+		return
+	}
 	revoked, _ := res.RowsAffected()
 	a.recordLogin(r, a.Username(), true, "password_changed")
 	jsonOut(w, 200, map[string]any{"ok": true, "revoked_sessions": revoked})

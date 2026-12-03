@@ -367,6 +367,7 @@ ERROR_INPUTS = {
     "job_list": {"host": "web-09"},
     "host_status": {"host": "web-09", "fresh": False},
     "output_read": {"artifact_id": "not-a-uuid", "offset": 1, "limit": 80},
+    "key_import": {"name": "db-rsa", "from_host": "db-main", "from_path": "~/.ssh/id_rsa.pub"},
 }
 
 for tool, data in F.items():
