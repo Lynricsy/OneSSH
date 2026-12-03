@@ -145,6 +145,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={(event) => {
+                      // 输入法组合中的 Enter / 方向键属于输入法（确认、切换候选词），不能执行条目或移动高亮
+                      if (event.nativeEvent.isComposing || event.keyCode === 229) return
                       if (event.key === 'ArrowDown') {
                         event.preventDefault()
                         setActive((a) => Math.min(a + 1, filtered.length - 1))

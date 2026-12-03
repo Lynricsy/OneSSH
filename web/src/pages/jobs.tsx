@@ -5,6 +5,7 @@ import {
   CheckCircle,
   FileText,
   Lightning,
+  Question,
   WarningCircle,
   XCircle,
 } from '@phosphor-icons/react'
@@ -211,6 +212,8 @@ export function JobsPage() {
   ]
 
   const isEmpty = !jobs.isLoading && jobs.data?.length === 0
+  const knownJobs = (jobs.data ?? []).filter((j) => !j.refresh_error)
+  const unknownCount = (jobs.data?.length ?? 0) - knownJobs.length
 
   return (
     <PageTransition>
@@ -228,12 +231,16 @@ export function JobsPage() {
       />
 
       {(jobs.data?.length ?? 0) > 0 && (
+        // refresh_error 的行在表格里显示为「状态未知」，status 只是上次快照，不能计入各状态
         <StatStrip
           items={[
-            { label: '运行中', value: (jobs.data ?? []).filter((j) => j.job.status === 'running').length, hint: '每 4 秒刷新状态', icon: <Lightning size={18} weight="duotone" />, tone: '#14b8a6' },
-            { label: '正常结束', value: (jobs.data ?? []).filter((j) => j.job.status === 'exited' && j.job.exit_code === 0).length, hint: '退出码 0', icon: <CheckCircle size={18} weight="duotone" />, tone: '#22c55e' },
-            { label: '异常退出', value: (jobs.data ?? []).filter((j) => j.job.status === 'exited' && (j.job.exit_code ?? 0) !== 0).length, hint: '退出码非 0', icon: <XCircle size={18} weight="duotone" />, tone: '#f43f5e' },
-            { label: '失联', value: (jobs.data ?? []).filter((j) => j.job.status === 'lost').length, hint: '主机重启或进程被外部终止', icon: <WarningCircle size={18} weight="duotone" />, tone: '#f59e0b' },
+            { label: '运行中', value: knownJobs.filter((j) => j.job.status === 'running').length, hint: '每 4 秒刷新状态', icon: <Lightning size={18} weight="duotone" />, tone: '#14b8a6' },
+            { label: '正常结束', value: knownJobs.filter((j) => j.job.status === 'exited' && j.job.exit_code === 0).length, hint: '退出码 0', icon: <CheckCircle size={18} weight="duotone" />, tone: '#22c55e' },
+            { label: '异常退出', value: knownJobs.filter((j) => j.job.status === 'exited' && (j.job.exit_code ?? 0) !== 0).length, hint: '退出码非 0', icon: <XCircle size={18} weight="duotone" />, tone: '#f43f5e' },
+            { label: '失联', value: knownJobs.filter((j) => j.job.status === 'lost').length, hint: '主机重启或进程被外部终止', icon: <WarningCircle size={18} weight="duotone" />, tone: '#f59e0b' },
+            ...(unknownCount > 0
+              ? [{ label: '状态未知', value: unknownCount, hint: '主机暂时连不上，无法确认', icon: <Question size={18} weight="duotone" />, tone: '#94a3b8' }]
+              : []),
           ]}
         />
       )}

@@ -15,8 +15,9 @@ import {
   Users,
   WarningCircle,
 } from '@phosphor-icons/react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
+import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -144,10 +145,15 @@ export function HostProfile({ hostId }: { hostId: number }) {
     staleTime: 5 * 60_000,
     retry: false,
   })
-  const refresh = async () => {
-    const fresh = await api<SysInfo>(`/hosts/${hostId}/sysinfo?refresh=1`)
-    qc.setQueryData(['sysinfo', hostId], fresh)
-  }
+  // 刷新失败时旧数据仍在显示，必须明确告诉用户这份信息没更新，并给出重试入口
+  const refresh = useMutation({
+    mutationFn: () => api<SysInfo>(`/hosts/${hostId}/sysinfo?refresh=1`),
+    onSuccess: (fresh) => qc.setQueryData(['sysinfo', hostId], fresh),
+    onError: (err) =>
+      toast.error(`刷新服务器信息失败：${(err as Error).message}`, {
+        action: { label: '重试', onClick: () => refresh.mutate() },
+      }),
+  })
   const info = query.data
 
   if (query.isLoading) {
@@ -175,7 +181,7 @@ export function HostProfile({ hostId }: { hostId: number }) {
   const memPct = info.mem_total_kb ? (memUsed / info.mem_total_kb) * 100 : 0
   const swapUsed = info.swap_total_kb - info.swap_free_kb
   const cores = Math.max(1, info.cpu_cores)
-  const realDisks = info.disks.filter((d) => d.total_kb > 0)
+  const realDisks = (info.disks ?? []).filter((d) => d.total_kb > 0)
 
   return (
     <motion.div className="mb-4 space-y-4" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
@@ -202,8 +208,8 @@ export function HostProfile({ hostId }: { hostId: number }) {
             </div>
           </div>
           <div className="text-right text-[11.5px] text-muted">
-            <Button size="sm" variant="outline" onClick={() => void refresh()}>
-              <ArrowClockwise size={14} />
+            <Button size="sm" variant="outline" loading={refresh.isPending} onClick={() => refresh.mutate()}>
+              {!refresh.isPending && <ArrowClockwise size={14} />}
               刷新信息
             </Button>
             <p className="mt-1.5">采集于 {new Date(info.collected_at * 1000).toLocaleTimeString('zh-CN', { hour12: false })} · 用时 {info.collect_ms} ms</p>

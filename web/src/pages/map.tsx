@@ -300,19 +300,34 @@ export function MapPage() {
 
   const loading = data.geo.isLoading
   const total = data.all.length
+  // 两项都必须是合法范围内的有限数；(0,0) 会被当成未定位，同样不能保存
+  const coordsValid =
+    editing != null &&
+    Number.isFinite(editing.form.lat) &&
+    Number.isFinite(editing.form.lon) &&
+    Math.abs(editing.form.lat) <= 90 &&
+    Math.abs(editing.form.lon) <= 180 &&
+    !(editing.form.lat === 0 && editing.form.lon === 0)
 
   return (
     <PageTransition>
       <PageHeader
         title="服务器分布"
-        subtitle="按公网 IP 自动定位 · 国家/地区颜色越深表示服务器越多"
+        subtitle={
+          data.autoLookup
+            ? '按公网 IP 自动定位 · 国家/地区颜色越深表示服务器越多'
+            : '自动定位未启用（设置 ONESSH_GEOIP=on 开启），只显示手动标注的位置 · 国家/地区颜色越深表示服务器越多'
+        }
         actions={
           <>
             <Segmented label="地图视角" value={centerLon} onChange={setCenterLon} options={VIEWS} />
-            <Button variant="outline" onClick={() => refresh.mutate()} loading={refresh.isPending}>
-              {!refresh.isPending && <ArrowsClockwise size={15} />}
-              重新定位
-            </Button>
+            {/* 自动定位关闭时后端不会对外查询，「重新定位」点了也没有效果，原因已写在副标题里 */}
+            {data.autoLookup && (
+              <Button variant="outline" onClick={() => refresh.mutate()} loading={refresh.isPending}>
+                {!refresh.isPending && <ArrowsClockwise size={15} />}
+                重新定位
+              </Button>
+            )}
           </>
         }
       />
@@ -449,8 +464,12 @@ export function MapPage() {
               </WorldMap>
             )}
             <p className="border-t border-border px-4 py-2 text-[11px] text-faint">
-              滚轮缩放 · 拖动平移 · 双击放大 · 点击落点查看详情。位置由 ip-api.com 按公网 IP 推断，仅供参考；地图为示意图，不代表任何边界立场。
-              {!data.enabled && ' 当前已设置 ONESSH_GEOIP=off，只显示手动标注的位置。'}
+              滚轮缩放 · 拖动平移 · 双击放大 · 点击落点查看详情。
+              {data.autoLookup ? '位置由 ipwho.is 按公网 IP 推断，仅供参考；' : '位置均为手动标注；'}
+              地图为示意图，不代表任何边界立场。
+              {!data.autoLookup && (
+                <span className="mt-1 block text-warning">自动定位未启用（设置 ONESSH_GEOIP=on 开启），可手动标注位置</span>
+              )}
             </p>
           </Card>
 
@@ -597,7 +616,11 @@ export function MapPage() {
             <EmptyState
               icon={<GlobeHemisphereEast size={22} />}
               title="还没有主机"
-              description="添加主机后会自动按公网 IP 显示在地图上。"
+              description={
+                data.autoLookup
+                  ? '添加主机后会自动按公网 IP 显示在地图上。'
+                  : '添加主机后点「标注」手动指定位置即可显示在地图上；设置 ONESSH_GEOIP=on 可按公网 IP 自动定位。'
+              }
               action={
                 <Link to="/hosts?new=1">
                   <Button variant="primary">添加主机</Button>
@@ -640,7 +663,7 @@ export function MapPage() {
               <Button
                 variant="primary"
                 loading={setGeo.isPending}
-                disabled={!editing.form.lat && !editing.form.lon}
+                disabled={!coordsValid}
                 onClick={async () => {
                   const { preset: _preset, ...payload } = editing.form
                   await setGeo.mutateAsync({ hostId: editing.origin ? 'origin' : editing.info.host_id, payload })
@@ -724,7 +747,11 @@ export function MapPage() {
                     step="0.0001"
                     value={Number.isFinite(editing.form[key]) ? editing.form[key] : ''}
                     onChange={(event) =>
-                      setEditing({ ...editing, form: { ...editing.form, preset: '', [key]: Number(event.target.value) } })
+                      // 清空或只输入了「-」时 value 为空串：存 NaN 保持输入框为空，而不是 Number('') 的 0
+                      setEditing({
+                        ...editing,
+                        form: { ...editing.form, preset: '', [key]: event.target.value === '' ? NaN : Number(event.target.value) },
+                      })
                     }
                     className="tabular-nums"
                   />

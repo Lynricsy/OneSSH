@@ -17,6 +17,7 @@ import { LogoTile } from '@/components/brand/logo'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { resetIdleActivity } from '@/lib/idle-lock'
 
 const FEATURES = [
   { icon: ShieldCheck, title: '凭据不出网关', text: '私钥与密码经 AES-256-GCM 加密，Agent 永远拿不到明文' },
@@ -47,6 +48,8 @@ export function LoginPage() {
     try {
       await post('/login', { username: username.trim(), password, remember })
       localStorage.setItem('onessh-last-user', username.trim())
+      // 新会话从现在开始计空闲：沿用上次留下的旧时间戳会在进入控制台的瞬间被自动锁定
+      resetIdleActivity()
       // 换会话必须丢弃旧缓存，否则上一个身份的数据会闪现
       queryClient.clear()
       // from 已带查询串（OAuth 授权链接全靠它）；只认站内相对路径，"//host" 会被浏览器当协议相对 URL 跳走

@@ -3,7 +3,8 @@ import { Columns, Rows, SquareHalf } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { archiveUrl, baseName, fileUrl, fsApi, joinPath, parentOf, triggerDownload, type Conflict, type FsEntry, type FsListing } from '@/api/fs'
+import { archiveUrl, baseName, fileUrl, fsApi, joinPath, parentOf, triggerDownload, type Conflict, type FsEntry, type FsListing, type Transfer } from '@/api/fs'
+import type { ApiError } from '@/api/client'
 import { useHosts } from '@/api/queries'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,7 @@ import { PageTransition } from '@/components/ui/page-transition'
 import { ChmodDialog, ConflictDialog, PromptDialog, PropertiesDialog, TransferDialog, type ChmodState, type ConflictState, type PromptState, type TransferDialogState } from '@/components/files/file-dialogs'
 import { FileEditor, FilePreview, isPreviewable, type EditorTarget, type PreviewTarget } from '@/components/files/file-viewer'
 import { FilePane, newTab, type PaneModel } from '@/components/files/file-pane'
-import { FilesContext, type Clip, type DroppedFile, type FilesActions } from '@/components/files/files-context'
+import { FilesContext, type Clip, type FilesActions } from '@/components/files/files-context'
 import { TransferPanel, useTransfers, useUploadQueue } from '@/components/files/transfer-queue'
 import { FolderOpen } from '@phosphor-icons/react'
 import { cn } from '@/lib/cn'
@@ -23,13 +24,45 @@ import { kindOf } from '@/lib/file-types'
 type Layout = { dual: boolean; vertical: boolean; focus: 0 | 1; panes: [PaneModel, PaneModel] }
 const STORAGE = 'onessh-files-v2'
 
+/** 缓存里的单个面板是否结构完整：标签页字段类型都对、active 是字符串（不在列表里的 active 会在修复时回落到第一个） */
+function isPane(p: unknown): p is PaneModel {
+  if (!p || typeof p !== 'object') return false
+  const { tabs, active } = p as PaneModel
+  return (
+    typeof active === 'string' &&
+    Array.isArray(tabs) &&
+    tabs.every(
+      (t) =>
+        t != null &&
+        typeof t === 'object' &&
+        typeof t.id === 'string' &&
+        Number.isInteger(t.hostId) &&
+        typeof t.path === 'string' &&
+        Array.isArray(t.back) &&
+        t.back.every((s) => typeof s === 'string') &&
+        Array.isArray(t.forward) &&
+        t.forward.every((s) => typeof s === 'string'),
+    )
+  )
+}
+
 function loadLayout(): Layout | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? 'null') as Layout | null
-    if (raw && Array.isArray(raw.panes) && raw.panes.length === 2) return raw
+    const raw = JSON.parse(localStorage.getItem(STORAGE) ?? 'null') as Partial<Layout> | null
+    if (
+      raw &&
+      typeof raw.dual === 'boolean' &&
+      typeof raw.vertical === 'boolean' &&
+      (raw.focus === 0 || raw.focus === 1) &&
+      Array.isArray(raw.panes) &&
+      raw.panes.length === 2 &&
+      raw.panes.every(isPane)
+    )
+      return raw as Layout
   } catch {
     /* 损坏的缓存直接丢弃 */
   }
+  // 结构不对的缓存同样丢弃，回退到默认布局
   return null
 }
 
@@ -66,7 +99,7 @@ export function FilesPage() {
   const [prompt, setPrompt] = useState<PromptState>(null)
   const [chmod, setChmod] = useState<ChmodState>(null)
   const [transferDialog, setTransferDialog] = useState<TransferDialogState>(null)
-  const [conflict, setConflict] = useState<ConflictState>(null)
+  const [conflicts, setConflicts] = useState<Array<NonNullable<ConflictState>>>([])
   const [deleting, setDeleting] = useState<{ hostId: number; entries: FsEntry[] } | null>(null)
   const [props, setProps] = useState<{ hostId: number; entry: FsEntry } | null>(null)
   const [editor, setEditor] = useState<EditorTarget>(null)
@@ -76,12 +109,12 @@ export function FilesPage() {
   const transfers = useTransfers()
   const hostById = useCallback((id: number) => hosts.find((h) => h.id === id), [hosts])
 
-  // 首次进入或缓存里的主机已被删除：用第一台在役主机建一个标签页
+  // 首次进入或缓存里的主机已被删除 / 归档：用第一台在役主机建一个标签页
   useEffect(() => {
     if (!activeHosts.length) return
     setLayout((prev) => {
       const valid = (p: PaneModel): PaneModel | null => {
-        const tabs = p.tabs.filter((t) => hosts.some((h) => h.id === t.hostId))
+        const tabs = p.tabs.filter((t) => activeHosts.some((h) => h.id === t.hostId))
         return tabs.length ? { tabs, active: tabs.some((t) => t.id === p.active) ? p.active : tabs[0].id } : null
       }
       const fallback = (hostId: number): PaneModel => {
@@ -93,25 +126,28 @@ export function FilesPage() {
       const b = valid(prev.panes[1]) ?? fallback(activeHosts[1]?.id ?? activeHosts[0].id)
       return a === prev.panes[0] && b === prev.panes[1] ? prev : { ...prev, panes: [a, b] }
     })
-  }, [activeHosts, hosts])
+  }, [activeHosts])
 
-  // ?host=ID[&path=] 直达：激活或新开对应主机的标签页
+  // ?host=ID[&path=] 直达：激活或新开对应主机的标签页；已归档的主机不再打开
   useEffect(() => {
     const hostId = Number(params.get('host'))
-    if (!hostId || !layout || !hostById(hostId)) return
+    const host = hostId ? hostById(hostId) : undefined
+    if (!host || !layout) return
     const path = params.get('path') || undefined
-    setLayout((prev) => {
-      if (!prev) return prev
-      const pane = prev.panes[prev.focus]
-      const existing = pane.tabs.find((t) => t.hostId === hostId && (!path || t.path === path))
-      const nextPane = existing ? { ...pane, active: existing.id } : (() => {
-        const t = newTab(hostId, path ?? '~')
-        return { tabs: [...pane.tabs, t], active: t.id }
-      })()
-      const panes = [...prev.panes] as [PaneModel, PaneModel]
-      panes[prev.focus] = nextPane
-      return { ...prev, panes }
-    })
+    if (host.archived) toast.error(`${host.name} 已归档，不能浏览文件`)
+    else
+      setLayout((prev) => {
+        if (!prev) return prev
+        const pane = prev.panes[prev.focus]
+        const existing = pane.tabs.find((t) => t.hostId === hostId && (!path || t.path === path))
+        const nextPane = existing ? { ...pane, active: existing.id } : (() => {
+          const t = newTab(hostId, path ?? '~')
+          return { tabs: [...pane.tabs, t], active: t.id }
+        })()
+        const panes = [...prev.panes] as [PaneModel, PaneModel]
+        panes[prev.focus] = nextPane
+        return { ...prev, panes }
+      })
     params.delete('host')
     params.delete('path')
     setParams(params, { replace: true })
@@ -139,25 +175,46 @@ export function FilesPage() {
     [qc],
   )
 
-  const askConflict = (names: string[]) => new Promise<Conflict | null>((resolve) => setConflict({ names, resolve: (c) => (setConflict(null), resolve(c)) }))
+  // 冲突确认排队：并发的上传 / 传输各自持有自己的 resolver，依次弹出，不会互相覆盖
+  const askConflict = useCallback(
+    (names: string[]) =>
+      new Promise<Conflict | null>((resolve) => {
+        const item: NonNullable<ConflictState> = {
+          names,
+          resolve: (c) => {
+            setConflicts((queue) => queue.filter((x) => x !== item))
+            resolve(c)
+          },
+        }
+        setConflicts((queue) => [...queue, item])
+      }),
+    [],
+  )
 
   const runTransfer = useCallback(
-    async (srcHostId: number, entries: FsEntry[], dstHostId: number, dstDir: string, op: 'copy' | 'move', conflictChoice?: Conflict) => {
+    async (
+      srcHostId: number,
+      entries: FsEntry[],
+      dstHostId: number,
+      dstDir: string,
+      op: 'copy' | 'move',
+      conflictChoice?: Conflict,
+      onFinish?: (t: Transfer) => void,
+    ) => {
       let choice = conflictChoice
       if (!choice) {
         const existing = new Set(await namesIn(dstHostId, dstDir))
         const clashes = entries.filter((e) => existing.has(e.name) && !(srcHostId === dstHostId && parentOf(e.path) === dstDir))
         if (clashes.length) {
           const picked = await askConflict(clashes.map((e) => e.name))
-          if (!picked) return false
+          if (!picked) return
           choice = picked
         } else choice = 'rename'
       }
-      const job = await transfers.start({ src_host_id: srcHostId, src_paths: entries.map((e) => e.path), dst_host_id: dstHostId, dst_dir: dstDir, op, conflict: choice })
+      const job = await transfers.start({ src_host_id: srcHostId, src_paths: entries.map((e) => e.path), dst_host_id: dstHostId, dst_dir: dstDir, op, conflict: choice }, onFinish)
       if (job) toast.message(`${op === 'move' ? '正在移动' : '正在复制'} ${entries.length} 项到 ${hostById(dstHostId)?.name}:${dstDir}`)
-      return !!job
     },
-    [namesIn, transfers, hostById],
+    [namesIn, askConflict, transfers, hostById],
   )
 
   const actions: FilesActions = {
@@ -168,18 +225,23 @@ export function FilesPage() {
     clipboard,
     setClipboard,
     paste: (dstHostId, dstDir) => {
-      if (!clipboard) return toast.info('剪贴板是空的：先选中文件按 Ctrl+C 或 Ctrl+X')
-      const op = clipboard.op === 'cut' ? 'move' : 'copy'
-      if (op === 'move' && clipboard.hostId === dstHostId && clipboard.from === dstDir) return toast.info('已经在这个目录里了')
-      void runTransfer(clipboard.hostId, clipboard.entries, dstHostId, dstDir, op).then((ok) => ok && op === 'move' && setClipboard(null))
+      const clip = clipboard
+      if (!clip) return toast.info('剪贴板是空的：先选中文件按 Ctrl+C 或 Ctrl+X')
+      const op = clip.op === 'cut' ? 'move' : 'copy'
+      if (op === 'move' && clip.hostId === dstHostId && clip.from === dstDir) return toast.info('已经在这个目录里了')
+      // 剪切粘贴：只有移动任务完全成功才清空剪贴板；失败或部分失败时保留，方便重试
+      const onFinish = (t: Transfer) => {
+        if (t.status === 'done') setClipboard((c) => (c === clip ? null : c))
+      }
+      void runTransfer(clip.hostId, clip.entries, dstHostId, dstDir, op, undefined, op === 'move' ? onFinish : undefined)
     },
     dropTransfer: (srcHostId, entries, dstHostId, dstDir, op) => void runTransfer(srcHostId, entries, dstHostId, dstDir, op),
-    upload: (hostId, dir, files: DroppedFile[], existing) => {
+    upload: (hostId, dir, { files, emptyDirs }, existing) => {
       const host = hostById(hostId)
       if (!host) return
       void (async () => {
         const taken = new Set(existing.length ? existing : await namesIn(hostId, dir))
-        const tops = [...new Set(files.map((f) => f.rel.split('/')[0]))]
+        const tops = [...new Set([...files.map((f) => f.rel), ...emptyDirs].map((rel) => rel.split('/')[0]))]
         const clashes = tops.filter((t) => taken.has(t))
         let choice: Conflict = 'overwrite'
         if (clashes.length) {
@@ -189,13 +251,27 @@ export function FilesPage() {
         }
         const renames = new Map<string, string>()
         if (choice === 'rename') for (const top of clashes) renames.set(top, freeName(top, taken))
-        const items = files
-          .filter((f) => !(choice === 'skip' && clashes.includes(f.rel.split('/')[0])))
-          .map((f) => {
-            const [top, ...rest] = f.rel.split('/')
-            const rel = [renames.get(top) ?? top, ...rest].join('/')
-            return { hostId, hostName: host.name, dest: joinPath(dir, rel), file: f.file, overwrite: true }
-          })
+        // 相对路径 → 远端完整路径；选择「跳过」的同名顶层项返回 null
+        const destOf = (rel: string) => {
+          const [top, ...rest] = rel.split('/')
+          if (choice === 'skip' && clashes.includes(top)) return null
+          return joinPath(dir, [renames.get(top) ?? top, ...rest].join('/'))
+        }
+        const dirs = emptyDirs.map(destOf).filter((p): p is string => p != null)
+        if (dirs.length) {
+          // 空文件夹没有文件可传，单独在远端创建；409 表示目录已存在（选择「覆盖」时），不算失败
+          const results = await Promise.allSettled(dirs.map((p) => fsApi.mkdir(hostId, p, true)))
+          const created = results.filter((r) => r.status === 'fulfilled').length
+          const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected' && (r.reason as ApiError).status !== 409)
+          if (failed.length) toast.error(`${failed.length} 个空文件夹创建失败：${(failed[0].reason as Error).message}`)
+          else if (created) toast.success(`已创建 ${created} 个空文件夹`)
+          refreshHost(hostId)
+        }
+        const items = files.flatMap((f) => {
+          const dest = destOf(f.rel)
+          // 只有用户选了「覆盖」才允许覆盖；改名 / 跳过后若仍撞名，交给后端返回 409 而不是静默覆盖
+          return dest ? [{ hostId, hostName: host.name, dest, file: f.file, overwrite: choice === 'overwrite' }] : []
+        })
         if (items.length) uploads.enqueue(items)
       })()
     },
@@ -296,7 +372,7 @@ export function FilesPage() {
         entries,
         defaultHostId: useOther ? otherTab.hostId : (activeHosts.find((h) => h.id !== hostId)?.id ?? hostId),
         defaultDir: useOther ? otherTab.path : dir,
-        onSubmit: (dstHostId, dstDir, realOp, c) => void runTransfer(hostId, entries, dstHostId, dstDir, realOp, c),
+        onSubmit: (dstHostId, dstDir, realOp, c) => runTransfer(hostId, entries, dstHostId, dstDir, realOp, c),
       })
     },
     download: (hostId, entries) => {
@@ -392,7 +468,7 @@ export function FilesPage() {
       <PromptDialog state={prompt} onClose={() => setPrompt(null)} />
       <ChmodDialog state={chmod} onClose={() => setChmod(null)} />
       <TransferDialog state={transferDialog} hosts={hosts} recentDirs={recentDirs} onClose={() => setTransferDialog(null)} />
-      <ConflictDialog state={conflict} />
+      <ConflictDialog state={conflicts[0] ?? null} />
       <PropertiesDialog entry={props?.entry ?? null} host={props ? hostById(props.hostId) : undefined} onClose={() => setProps(null)} />
       <ConfirmDialog
         open={deleting != null}
@@ -403,11 +479,20 @@ export function FilesPage() {
         danger
         onConfirm={async () => {
           if (!deleting) return
-          const res = await fsApi.remove(deleting.hostId, deleting.entries.map((e) => e.path))
+          const { hostId, entries } = deleting
+          const res = await fsApi.remove(hostId, entries.map((e) => e.path))
           if (res.failed) toast.error(`${res.failed} 项删除失败：${res.results.find((r) => !r.ok)?.error ?? ''}`)
-          else toast.success(`已删除 ${deleting.entries.length} 项`)
-          refreshHost(deleting.hostId)
-          setClipboard((c) => (c && c.hostId === deleting.hostId && c.entries.some((e) => deleting.entries.some((d) => d.path === e.path)) ? null : c))
+          else toast.success(`已删除 ${entries.length} 项`)
+          refreshHost(hostId)
+          // 只从剪贴板移除确实删掉的条目（含被删目录下的子项）；删除失败的保留，方便重试
+          const failedPaths = new Set(res.results.filter((r) => !r.ok).map((r) => r.path))
+          const removed = entries.filter((e) => !failedPaths.has(e.path)).map((e) => e.path)
+          setClipboard((c) => {
+            if (!c || c.hostId !== hostId) return c
+            const left = c.entries.filter((e) => !removed.some((p) => e.path === p || e.path.startsWith(`${p}/`)))
+            if (left.length === c.entries.length) return c
+            return left.length ? { ...c, entries: left } : null
+          })
         }}
       />
       <FileEditor target={editor} onClose={() => setEditor(null)} onSaved={refreshHost} />

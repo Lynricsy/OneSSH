@@ -130,6 +130,7 @@ export function FilePane({
   const [dropHint, setDropHint] = useState<string | null>(null)
   const [dragTab, setDragTab] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const filterRef = useRef<HTMLInputElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement | null>(null)
@@ -258,6 +259,10 @@ export function FilePane({
   }
 
   const onKeyDown = (event: React.KeyboardEvent) => {
+    // 只处理面板根自身或列表区域里的按键：Radix 下拉菜单 / 右键菜单是 portal，React 事件仍会冒泡到这里，
+    // 工具栏按钮上的 Enter / 方向键也不能同时打开文件或移动列表选中项
+    const target = event.target as Node
+    if (target !== event.currentTarget && !listRef.current?.contains(target)) return
     if (isTyping(event.target)) return
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
@@ -374,7 +379,9 @@ export function FilePane({
     }
     if (event.dataTransfer.files.length || event.dataTransfer.items.length) {
       void collectDropped(event.dataTransfer).then(
-        (files) => files.length && ctx.upload(dstHostId, dstDir, files, existing),
+        (dropped) =>
+          (dropped.files.length || dropped.emptyDirs.length) &&
+          ctx.upload(dstHostId, dstDir, dropped, existing),
       )
     }
   }
@@ -412,11 +419,12 @@ export function FilePane({
           shortcut: 'Enter',
           onSelect: () => ctx.openEntry(tab.hostId, single, entries),
         })
-      if (kind !== 'video' && kind !== 'audio' && kind !== 'archive')
+      // 编辑器只能处理文本：二进制、图片、PDF 不提供「编辑」；SVG 源码编辑走预览里的按钮
+      if (kind === 'text')
         items.push({
           label: '编辑',
           icon: <PencilSimple size={15} />,
-          shortcut: kind === 'text' ? 'Enter' : undefined,
+          shortcut: 'Enter',
           onSelect: () => ctx.editEntry(tab.hostId, single),
         })
     }
@@ -605,12 +613,16 @@ export function FilePane({
     ctx.upload(
       tab.hostId,
       dir,
-      files.map((file) => ({
-        file,
-        rel: folder
-          ? (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
-          : file.name,
-      })),
+      {
+        files: files.map((file) => ({
+          file,
+          rel: folder
+            ? (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+            : file.name,
+        })),
+        // 浏览器的文件夹选择框不会列出空目录，只有拖拽能拿到
+        emptyDirs: [],
+      },
       existingNames,
     )
     if (input) input.value = ''
@@ -966,6 +978,7 @@ export function FilePane({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* 列表 */}
         <div
+          ref={listRef}
           className={cn(
             'relative min-h-0 flex-1 overflow-auto',
             dropHint === 'pane' && 'bg-accent/[0.04]',

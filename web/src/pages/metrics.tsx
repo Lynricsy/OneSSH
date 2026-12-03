@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { ChartLine } from '@phosphor-icons/react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -140,8 +140,9 @@ function ChartSkeleton({ height }: { height: number }) {
 }
 
 export function MetricsPage() {
-  const [params] = useSearchParams()
-  const [picked, setPicked] = useState<number | undefined>(() => Number(params.get('host')) || undefined)
+  // 所选主机以 ?host= 为准：页面已打开时命令面板等改了 URL 也能跟着切换
+  const [params, setParams] = useSearchParams()
+  const picked = Number(params.get('host')) || undefined
   const hosts = useHosts()
   // 归档主机不再采样，不作为可选目标；已选主机被归档后自动退回未选择
   const activeHosts = (hosts.data ?? []).filter((item) => !item.archived)
@@ -151,7 +152,8 @@ export function MetricsPage() {
   const metrics = useMetrics(host, 24)
   const navigate = useNavigate()
 
-  const diskMount = metrics.data?.[0]?.disks[0]?.mount
+  // 某次采样 df 没有输出时 disks 会是 null
+  const diskMount = metrics.data?.[0]?.disks?.[0]?.mount
 
   const chart = useMemo(
     () =>
@@ -160,7 +162,7 @@ export function MetricsPage() {
         cpu_pct: x.cpu_pct,
         load1: x.load1,
         mem_pct: x.mem_total_kb ? (100 * (x.mem_used_kb || 0)) / x.mem_total_kb : undefined,
-        disk_pct: x.disks[0]?.total_kb
+        disk_pct: x.disks?.[0]?.total_kb
           ? (100 * x.disks[0].used_kb) / x.disks[0].total_kb
           : undefined,
       })),
@@ -176,7 +178,16 @@ export function MetricsPage() {
           <Select
             className="w-52"
             value={host}
-            onChange={setPicked}
+            onChange={(id) =>
+              setParams(
+                (prev) => {
+                  const next = new URLSearchParams(prev)
+                  next.set('host', String(id))
+                  return next
+                },
+                { replace: true },
+              )
+            }
             options={activeHosts.map((h) => ({ value: h.id, label: h.name }))}
             placeholder="选择主机"
           />

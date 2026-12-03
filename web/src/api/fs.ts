@@ -1,4 +1,4 @@
-import { api, post, put, UNAUTHORIZED_EVENT } from './client'
+import { api, post, put, UNAUTHORIZED_EVENT, type ApiError } from './client'
 
 /** 文件管理器接口（/api/v1/sftp/*），与后端 sftp_ops.go / transfers.go 一一对应 */
 
@@ -76,7 +76,7 @@ export const fsApi = {
       content,
       expected_sha256,
     }),
-  mkdir: (hostId: number, path: string) => post<{ path: string }>(`/sftp/${hostId}/mkdir`, { path }),
+  mkdir: (hostId: number, path: string, parents = false) => post<{ path: string }>(`/sftp/${hostId}/mkdir`, { path, parents }),
   create: (hostId: number, path: string) => post<{ path: string }>(`/sftp/${hostId}/create`, { path }),
   rename: (hostId: number, from: string, to: string, overwrite = false) =>
     post<{ path: string }>(`/sftp/${hostId}/rename`, { from, to, overwrite }),
@@ -119,13 +119,13 @@ export function triggerDownload(url: string, name?: string) {
 
 export type UploadHandle = { promise: Promise<void>; abort: () => void }
 
-/** XHR 上传：fetch 拿不到上传进度。dest 为完整目标路径 */
+/** XHR 上传：fetch 拿不到上传进度。dest 为完整目标路径；默认不覆盖，同名时后端返回 409（错误带 status） */
 export function uploadWithProgress(
   hostId: number,
   dest: string,
   file: File,
   onProgress: (loaded: number, total: number) => void,
-  overwrite = true,
+  overwrite = false,
 ): UploadHandle {
   const xhr = new XMLHttpRequest()
   const promise = new Promise<void>((resolve, reject) => {
@@ -146,7 +146,9 @@ export function uploadWithProgress(
       } catch {
         if (xhr.responseText) message = xhr.responseText
       }
-      reject(new Error(message))
+      const error = new Error(message) as ApiError
+      error.status = xhr.status
+      reject(error)
     }
     xhr.onerror = () => reject(new Error('网络错误，上传中断'))
     xhr.onabort = () => reject(new Error('已取消'))

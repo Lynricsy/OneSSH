@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { logout } from '@/api/account'
 import { useIdleLock } from '@/lib/idle-lock'
 import { useHosts } from '@/api/queries'
 import { LogoTile } from '@/components/brand/logo'
@@ -22,9 +23,11 @@ export function AppShell() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const onIdle = useCallback(() => {
-    qc.clear()
-    navigate('/login', { replace: true, state: { from: window.location.pathname + window.location.search } })
-    toast.info('长时间没有操作，已自动退出登录')
+    void logout().then(() => {
+      qc.clear()
+      navigate('/login', { replace: true, state: { from: window.location.pathname + window.location.search } })
+      toast.info('长时间没有操作，已自动退出登录')
+    })
   }, [navigate, qc])
   useIdleLock(onIdle)
 

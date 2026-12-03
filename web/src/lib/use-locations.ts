@@ -84,9 +84,15 @@ export function useServerLocations({ includeArchived = false }: { includeArchive
       group.hosts.push(h)
       byKey.set(key, group)
     }
+    // 聚合只用 SSH 横幅往返：method==='tcp' 只完成了 TCP 握手，时延口径不同，混进均值会失真
+    const sshLatencyById = new Map(
+      (latency.data ?? [])
+        .filter((l) => l.method !== 'tcp' && l.latency_ms != null)
+        .map((l): [number, number] => [l.host_id, l.latency_ms as number]),
+    )
     const locations = [...byKey.values()].map((group) => {
       const values = group.hosts
-        .map((h) => latencyById.get(h.host_id)?.latency_ms)
+        .map((h) => sshLatencyById.get(h.host_id))
         .filter((v): v is number => v != null)
       return {
         ...group,
@@ -113,9 +119,9 @@ export function useServerLocations({ includeArchived = false }: { includeArchive
       countryStats.set(numeric, { count: group.hosts.length, hosts: group.hosts.map((h) => h.host) })
     }
 
-    const measured = (latency.data ?? []).filter((l) => l.latency_ms != null && geoById.has(l.host_id))
+    const measured = [...sshLatencyById].filter(([id]) => geoById.has(id)).map(([, ms]) => ms)
     const avgLatency = measured.length
-      ? Math.round(measured.reduce((a, b) => a + (b.latency_ms ?? 0), 0) / measured.length)
+      ? Math.round(measured.reduce((a, b) => a + b, 0) / measured.length)
       : undefined
     const farthest = locations.reduce<LocationGroup | undefined>(
       (best, loc) => ((loc.distanceKm ?? -1) > (best?.distanceKm ?? -1) ? loc : best),
@@ -135,7 +141,8 @@ export function useServerLocations({ includeArchived = false }: { includeArchive
       avgLatency,
       farthest,
       cityCount: new Set(locations.map((l) => `${l.code}:${l.city}`)).size,
-      enabled: geo.data?.enabled ?? true,
+      /** 未加载时按开启处理，免得先闪一下「未启用」提示 */
+      autoLookup: geo.data?.auto_lookup ?? true,
     }
   }, [geo.data, latency.data, includeArchived])
 

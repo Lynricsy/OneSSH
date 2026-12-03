@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { resetIdleActivity } from '@/lib/idle-lock'
+import { terminals } from '@/lib/terminal-manager'
 import { api, post, put } from './client'
 
 export type AccountSession = {
@@ -91,14 +93,18 @@ export function useRevokeOthers() {
   })
 }
 
+/** 登出：先关掉本标签页里的全部终端会话，否则同一标签页重新登录后上一个人的 shell 还连着 */
 export async function logout() {
+  terminals.closeAll()
   await fetch('/api/v1/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined)
+  resetIdleActivity()
 }
 
 /** 从 User-Agent 粗略识别浏览器与系统，只用于会话列表展示 */
 export function describeUA(ua: string) {
   const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|python|Go-http/i.test(ua) ? '脚本 / API' : '未知浏览器'
-  const os = /Windows NT 10/.test(ua) ? 'Windows' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Linux/.test(ua) ? 'Linux' : ''
+  // iOS 的 UA 里带 "like Mac OS X"，必须先于 Mac OS X 判断 iPhone / iPad
+  const os = /Windows NT 10/.test(ua) ? 'Windows' : /Windows/.test(ua) ? 'Windows' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS X/.test(ua) ? 'macOS' : /Android/.test(ua) ? 'Android' : /Linux/.test(ua) ? 'Linux' : ''
   const mobile = /Mobile|Android|iPhone/.test(ua)
   return { browser, os, mobile }
 }

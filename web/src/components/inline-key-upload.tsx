@@ -68,7 +68,8 @@ export function InlineKeyUpload({
   }
 
   const stopEnter = (event: React.KeyboardEvent) => {
-    if (event.key !== 'Enter') return
+    // 输入法组合中的 Enter 只是确认候选词，不能当提交
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
     event.preventDefault()
     void submit()
   }

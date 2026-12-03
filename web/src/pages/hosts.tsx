@@ -34,7 +34,7 @@ import { HostConnection } from '@/components/host-connection'
 import { InlineKeyUpload } from '@/components/inline-key-upload'
 import { LocationCell } from '@/components/location-cell'
 import { StatStrip } from '@/components/ui/stat-strip'
-import { useServerLocations } from '@/lib/use-locations'
+import { isLocated, useServerLocations } from '@/lib/use-locations'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Badge, Dot } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -335,12 +335,15 @@ export function HostsPage() {
               <ChartLine size={14} />
               查看指标
             </DropdownMenuItem>
+            {/* 地图页默认不含归档主机，未定位主机也不在落点里：只给能真正定位到的主机这一项 */}
+            {isLocated(geo.geoById.get(host.id)) && (
+              <DropdownMenuItem onSelect={() => navigate(`/map?host=${host.id}`)}>
+                <GlobeHemisphereEast size={14} />
+                在地图中查看
+              </DropdownMenuItem>
+            )}
           </>
         )}
-        <DropdownMenuItem onSelect={() => navigate(`/map?host=${host.id}`)}>
-          <GlobeHemisphereEast size={14} />
-          在地图中查看
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => openEdit(host)}>编辑</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setConfirm({ kind: 'reset', host })}>

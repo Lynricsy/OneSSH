@@ -75,8 +75,10 @@ const memPct = (m: Metric) =>
 
 /** 磁盘取最满的「真实」挂载点：/run、/dev/shm 这类 tmpfs 只有几十 MB，不能代表磁盘压力 */
 const diskPct = (m: Metric) => {
-  const real = m.disks.filter((d) => d.total_kb >= 1 << 20)
-  const list = real.length ? real : m.disks
+  // df 没有输出时后端会给 disks: null，一条坏采样不能让整个概览崩掉
+  const disks = m.disks ?? []
+  const real = disks.filter((d) => d.total_kb >= 1 << 20)
+  const list = real.length ? real : disks
   let worst: number | undefined
   for (const d of list) {
     if (!d.total_kb) continue

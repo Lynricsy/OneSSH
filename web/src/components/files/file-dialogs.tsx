@@ -123,7 +123,8 @@ function PromptDialogBody({ state, lastState, onClose }: { state: PromptState; l
               className="font-mono"
               onChange={(event) => setValue(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
+                // 输入法组合中按 Enter 只是确认候选词，不能当作提交（keyCode 229 兼容 Safari）
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                   event.preventDefault()
                   void submit()
                 }
@@ -292,12 +293,14 @@ export function TransferDialog({
   const [dir, setDir] = useState('')
   const [op, setOp] = useState<'copy' | 'move'>('copy')
   const [conflict, setConflict] = useState<Conflict>('rename')
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!state) return
     setHostId(state.defaultHostId)
     setDir(state.defaultDir)
     setOp(state.op)
     setConflict('rename')
+    setBusy(false)
   }, [state])
   const suggestions = useMemo(() => (hostId ? recentDirs(hostId) : []), [hostId, recentDirs])
   const src = hosts.find((h) => h.id === state?.srcHostId)
@@ -317,11 +320,18 @@ export function TransferDialog({
           </Button>
           <Button
             variant="primary"
+            loading={busy}
             disabled={!hostId || !dir.trim()}
             onClick={async () => {
-              if (!state) return
-              await state.onSubmit(hostId, dir.trim(), op, conflict)
-              onClose()
+              if (!state || busy) return
+              setBusy(true)
+              try {
+                await state.onSubmit(hostId, dir.trim(), op, conflict)
+                onClose()
+              } catch (e) {
+                toast.error((e as Error).message)
+                setBusy(false)
+              }
             }}
           >
             开始{op === 'copy' ? '复制' : '移动'}

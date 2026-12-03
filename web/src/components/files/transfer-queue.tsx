@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowsLeftRight,
   CaretDown,
@@ -35,73 +35,96 @@ export type UploadTask = {
 const UPLOAD_CONCURRENCY = 3
 let seq = 0
 
-/** 上传队列：最多 3 个并发，带进度、可取消；每完成一个刷新所在目录 */
+/*
+ * 上传队列放在模块级而不是 FilesPage 的 state：离开 /files 再回来，排队中的上传继续执行、进度仍可见。
+ * 最多 3 个并发，带进度、可取消；每完成一个刷新所在目录。
+ */
+let uploadTasks: UploadTask[] = []
+const uploadListeners = new Set<() => void>()
+// 上传完成后刷新目录缓存；由 useUploadQueue 注入（QueryClient 全局唯一，页面卸载后仍可用）
+let onUploaded: ((hostId: number) => void) | null = null
+
+function commitUploads(next: UploadTask[]) {
+  uploadTasks = next
+  for (const fn of uploadListeners) fn()
+}
+
+function patchUpload(id: string, update: Partial<UploadTask>) {
+  commitUploads(uploadTasks.map((t) => (t.id === id ? { ...t, ...update } : t)))
+}
+
+function pumpUploads() {
+  const running = uploadTasks.filter((t) => t.status === 'uploading').length
+  const next = uploadTasks.filter((t) => t.status === 'queued').slice(0, Math.max(0, UPLOAD_CONCURRENCY - running))
+  for (const task of next) {
+    const handle = uploadWithProgress(task.hostId, task.dest, task.file, (loaded) => patchUpload(task.id, { loaded }), task.overwrite)
+    patchUpload(task.id, { status: 'uploading', handle, startedAt: Date.now() })
+    handle.promise
+      .then(() => {
+        patchUpload(task.id, { status: 'done', loaded: task.size })
+        onUploaded?.(task.hostId)
+      })
+      .catch((error: Error) => {
+        const cancelled = error.message === '已取消'
+        patchUpload(task.id, { status: cancelled ? 'cancelled' : 'failed', error: error.message })
+        if (!cancelled) toast.error(`上传 ${task.name} 失败：${error.message}`)
+      })
+      .finally(pumpUploads)
+  }
+}
+
+function subscribeUploads(fn: () => void) {
+  uploadListeners.add(fn)
+  return () => {
+    uploadListeners.delete(fn)
+  }
+}
+
+function enqueueUploads(items: Array<{ hostId: number; hostName: string; dest: string; file: File; overwrite: boolean }>) {
+  commitUploads([
+    ...uploadTasks,
+    ...items.map((item) => ({
+      id: `up-${++seq}`,
+      hostId: item.hostId,
+      hostName: item.hostName,
+      dest: item.dest,
+      name: item.file.name,
+      size: item.file.size,
+      loaded: 0,
+      status: 'queued' as const,
+      file: item.file,
+      overwrite: item.overwrite,
+    })),
+  ])
+  pumpUploads()
+}
+
+function cancelUpload(id: string) {
+  const task = uploadTasks.find((t) => t.id === id)
+  if (!task) return
+  if (task.status === 'uploading') task.handle?.abort()
+  else if (task.status === 'queued') patchUpload(id, { status: 'cancelled' })
+}
+
+function clearFinishedUploads() {
+  commitUploads(uploadTasks.filter((t) => t.status === 'queued' || t.status === 'uploading'))
+}
+
 export function useUploadQueue() {
   const qc = useQueryClient()
-  const [tasks, setTasks] = useState<UploadTask[]>([])
-  const tasksRef = useRef(tasks)
-  tasksRef.current = tasks
-
-  const patch = useCallback((id: string, update: Partial<UploadTask>) => {
-    setTasks((list) => list.map((t) => (t.id === id ? { ...t, ...update } : t)))
-  }, [])
-
   useEffect(() => {
-    const running = tasks.filter((t) => t.status === 'uploading').length
-    const next = tasks.filter((t) => t.status === 'queued').slice(0, UPLOAD_CONCURRENCY - running)
-    for (const task of next) {
-      const handle = uploadWithProgress(task.hostId, task.dest, task.file, (loaded) => patch(task.id, { loaded }), task.overwrite)
-      patch(task.id, { status: 'uploading', handle, startedAt: Date.now() })
-      handle.promise
-        .then(() => {
-          patch(task.id, { status: 'done', loaded: task.size })
-          void qc.invalidateQueries({ queryKey: ['fs', task.hostId] })
-        })
-        .catch((error: Error) => {
-          const cancelled = error.message === '已取消'
-          patch(task.id, { status: cancelled ? 'cancelled' : 'failed', error: error.message })
-          if (!cancelled) toast.error(`上传 ${task.name} 失败：${error.message}`)
-        })
-    }
-  }, [tasks, patch, qc])
-
-  const enqueue = useCallback((items: Array<{ hostId: number; hostName: string; dest: string; file: File; overwrite?: boolean }>) => {
-    setTasks((list) => [
-      ...list,
-      ...items.map((item) => ({
-        id: `up-${++seq}`,
-        hostId: item.hostId,
-        hostName: item.hostName,
-        dest: item.dest,
-        name: item.file.name,
-        size: item.file.size,
-        loaded: 0,
-        status: 'queued' as const,
-        file: item.file,
-        overwrite: item.overwrite ?? true,
-      })),
-    ])
-  }, [])
-
-  const cancel = useCallback(
-    (id: string) => {
-      const task = tasksRef.current.find((t) => t.id === id)
-      if (!task) return
-      if (task.status === 'uploading') task.handle?.abort()
-      else if (task.status === 'queued') patch(id, { status: 'cancelled' })
-    },
-    [patch],
-  )
-
-  const clearFinished = useCallback(() => setTasks((list) => list.filter((t) => t.status === 'queued' || t.status === 'uploading')), [])
-
-  return { tasks, enqueue, cancel, clearFinished }
+    onUploaded = (hostId) => void qc.invalidateQueries({ queryKey: ['fs', hostId] })
+  }, [qc])
+  const tasks = useSyncExternalStore(subscribeUploads, () => uploadTasks)
+  return { tasks, enqueue: enqueueUploads, cancel: cancelUpload, clearFinished: clearFinishedUploads }
 }
 
 /** 服务端复制/移动任务：有任务在跑时每秒轮询，结束后刷新相关目录 */
 export function useTransfers() {
   const qc = useQueryClient()
   const seen = useRef(new Map<string, string>())
+  // 调用方关心的任务结束回调（例如剪切粘贴成功后才清空剪贴板），任务离开 running 时触发一次
+  const finishers = useRef(new Map<string, (t: Transfer) => void>())
   const query = useQuery({
     queryKey: ['transfers'],
     queryFn: fsApi.transfers,
@@ -119,15 +142,21 @@ export function useTransfers() {
         if (t.status === 'done') toast.success(`${verb}完成：${t.done_files} 个文件 → ${t.dst_host}`)
         else if (t.status === 'partial') toast.warning(`${verb}部分完成：${t.errors.length} 项失败`)
         else if (t.status === 'failed') toast.error(`${verb}失败：${t.errors[0] ?? '未知错误'}`)
+        finishers.current.get(t.id)?.(t)
+        finishers.current.delete(t.id)
       }
     }
   }, [query.data, qc])
 
   const start = useCallback(
-    async (body: { src_host_id: number; src_paths: string[]; dst_host_id: number; dst_dir: string; op: 'copy' | 'move'; conflict: Conflict }) => {
+    async (
+      body: { src_host_id: number; src_paths: string[]; dst_host_id: number; dst_dir: string; op: 'copy' | 'move'; conflict: Conflict },
+      onFinish?: (t: Transfer) => void,
+    ) => {
       try {
         const job = await fsApi.startTransfer(body)
         seen.current.set(job.id, 'running')
+        if (onFinish) finishers.current.set(job.id, onFinish)
         qc.setQueryData<Transfer[]>(['transfers'], (old = []) => [job, ...old])
         void qc.invalidateQueries({ queryKey: ['transfers'] })
         return job
@@ -184,15 +213,17 @@ export function TransferPanel({
   const activeUploads = uploads.filter((u) => u.status === 'queued' || u.status === 'uploading').length
   const activeTransfers = visibleTransfers.filter((t) => t.status === 'running').length
   const active = activeUploads + activeTransfers
-  // 有新任务时展开；全部结束 4 秒后自动收起成一条，不再遮挡文件列表
+  const failed = uploads.filter((u) => u.status === 'failed').length + visibleTransfers.filter((t) => t.status === 'failed' || t.status === 'partial').length
+  // 有新任务时展开；全部结束 4 秒后自动收起成一条，不再遮挡文件列表；有失败项时保持展开，避免错误被藏起来
   useEffect(() => {
     if (active > 0) {
       setOpen(true)
       return
     }
+    if (failed > 0) return
     const timer = window.setTimeout(() => setOpen(false), 4000)
     return () => window.clearTimeout(timer)
-  }, [active])
+  }, [active, failed])
   if (uploads.length === 0 && visibleTransfers.length === 0) return null
 
   return (
@@ -208,7 +239,8 @@ export function TransferPanel({
         <span className="flex-1 text-[13px] font-semibold text-text">
           传输队列
           <span className="ml-2 text-[12px] font-normal text-muted">
-            {activeUploads + activeTransfers > 0 ? `${activeUploads + activeTransfers} 项进行中` : '全部完成'}
+            {active > 0 ? `${active} 项进行中` : failed > 0 ? '' : '全部完成'}
+            {failed > 0 && <span className="text-danger">{active > 0 ? ' · ' : ''}{failed} 项失败</span>}
           </span>
         </span>
         {open ? <CaretDown size={14} className="text-muted" /> : <CaretUp size={14} className="text-muted" />}

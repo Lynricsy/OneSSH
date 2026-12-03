@@ -23,6 +23,7 @@ import { Select } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/cn'
 import { formatMtime, formatSize, iconOf, kindOf, LANGUAGES, languageOf } from '@/lib/file-types'
+import { watchFrameActivity } from '@/lib/idle-lock'
 
 const CodeEditor = lazy(() => import('./code-editor').then((m) => ({ default: m.CodeEditor })))
 
@@ -67,27 +68,36 @@ export function FileEditor({ target, onClose, onSaved }: { target: EditorTarget;
   const [conflict, setConflict] = useState(false)
   const [forceText, setForceText] = useState(false)
   const dirty = content !== original
+  // 只有成功加载、内容确有改动、且不是未经确认的二进制文件时才允许写回；按钮与 Ctrl+S 共用
+  const canSave = !loading && !error && dirty && !(binary && !forceText)
+  // 读取请求序号：target 切换或重新加载后，丢弃旧请求的响应，避免把别的文件内容写进编辑器
+  const requestSeq = useRef(0)
 
   const load = useCallback(async () => {
     if (!target) return
+    const seq = ++requestSeq.current
     setLoading(true)
     setError('')
     try {
       const res = await fsApi.read(target.hostId, target.entry.path)
+      if (seq !== requestSeq.current) return
       setBinary(res.binary)
       setContent(res.content ?? '')
       setOriginal(res.content ?? '')
       setSha(res.sha256)
       setMeta({ size: res.size, mtime: res.mtime, perm: res.perm })
     } catch (e) {
-      setError((e as Error).message)
+      if (seq === requestSeq.current) setError((e as Error).message)
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }, [target])
 
   useEffect(() => {
-    if (!target) return
+    if (!target) {
+      requestSeq.current++
+      return
+    }
     setLanguage(languageOf(target.entry.name))
     setForceText(false)
     setConflict(false)
@@ -105,24 +115,29 @@ export function FileEditor({ target, onClose, onSaved }: { target: EditorTarget;
 
   const save = useCallback(
     async (force = false) => {
-      if (!target || saving) return
+      if (!target || saving || !canSave) return
+      const seq = requestSeq.current
       setSaving(true)
       try {
         const res = await fsApi.write(target.hostId, target.entry.path, content, force ? undefined : sha)
-        setOriginal(content)
-        setSha(res.sha256)
-        setMeta((m) => ({ ...m, size: res.size, mtime: res.mtime }))
-        setConflict(false)
+        // 保存期间切换了文件或重新加载：写入已完成，但不再用旧内容覆盖当前编辑器状态
+        if (seq === requestSeq.current) {
+          setOriginal(content)
+          setSha(res.sha256)
+          setMeta((m) => ({ ...m, size: res.size, mtime: res.mtime }))
+          setConflict(false)
+        }
         toast.success(`已保存 ${target.entry.name}`)
         onSaved(target.hostId)
       } catch (e) {
-        if ((e as ApiError).status === 409) setConflict(true)
-        else toast.error((e as Error).message)
+        if ((e as ApiError).status === 409) {
+          if (seq === requestSeq.current) setConflict(true)
+        } else toast.error((e as Error).message)
       } finally {
         setSaving(false)
       }
     },
-    [target, content, sha, saving, onSaved],
+    [target, content, sha, saving, canSave, onSaved],
   )
 
   // Ctrl+S 在窗口层捕获：既不依赖编辑器是否获得焦点，也能拦住浏览器自己的「另存为网页」
@@ -172,7 +187,7 @@ export function FileEditor({ target, onClose, onSaved }: { target: EditorTarget;
             <Button size="sm" variant="ghost" onClick={() => triggerDownload(fileUrl(target.hostId, target.entry.path), target.entry.name)} title="下载">
               <DownloadSimple size={15} />
             </Button>
-            <Button size="sm" variant="primary" onClick={() => void save()} loading={saving} disabled={!dirty || binary}>
+            <Button size="sm" variant="primary" onClick={() => void save()} loading={saving} disabled={!canSave}>
               <FloppyDisk size={15} />
               保存
               <kbd className="ml-1 rounded bg-black/15 px-1 font-mono text-[10px]">Ctrl S</kbd>
@@ -188,7 +203,7 @@ export function FileEditor({ target, onClose, onSaved }: { target: EditorTarget;
               <Button size="sm" variant="outline" onClick={() => void load()}>
                 放弃我的修改并重新加载
               </Button>
-              <Button size="sm" variant="danger" onClick={() => void save(true)}>
+              <Button size="sm" variant="danger" onClick={() => void save(true)} disabled={!canSave} loading={saving}>
                 仍然覆盖保存
               </Button>
             </div>
@@ -351,7 +366,7 @@ export function FilePreview({ target, onClose, onEdit }: { target: PreviewTarget
             <audio key={entry.path} src={src} controls autoPlay className="w-[420px] max-w-full" />
           </div>
         )}
-        {kind === 'pdf' && <iframe key={entry.path} src={src} title={entry.name} className="h-full w-full border-0 bg-white" />}
+        {kind === 'pdf' && <iframe key={entry.path} src={src} title={entry.name} className="h-full w-full border-0 bg-white" onLoad={(e) => watchFrameActivity(e.currentTarget)} />}
         {list.length > 1 && (
           <>
             <button type="button" onClick={() => go(-1)} aria-label="上一个" className="absolute top-1/2 left-3 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/65">

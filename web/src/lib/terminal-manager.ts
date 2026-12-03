@@ -25,6 +25,8 @@ export type TermSession = {
   rows: number
   bytesIn: number
   bytesOut: number
+  /** 回滚缓冲区内容版本：每次写入、清屏、重排都会递增，搜索命中缓存据此失效 */
+  revision: number
   unread: boolean
   bell: boolean
   element: HTMLDivElement
@@ -156,8 +158,24 @@ class TerminalManager {
   getSnapshot = () => this.snapshot
 
   private emit() {
+    window.clearTimeout(this.trafficTimer)
+    this.trafficTimer = undefined
     this.snapshot = { version: this.snapshot.version + 1, sessions: this.list().map((s) => ({ ...s })), settings: this.settings, broadcast: this.broadcast }
     for (const fn of this.listeners) fn()
+  }
+
+  private trafficTimer: number | undefined
+
+  /** 流量计数每个数据包都在变：最多每 500ms 发布一次快照，状态栏跟得上又不至于逐包重渲染 */
+  private emitTraffic() {
+    if (this.trafficTimer !== undefined) return
+    this.trafficTimer = window.setTimeout(() => this.emit(), 500)
+  }
+
+  /** 写入终端并递增缓冲区版本 */
+  private write(session: TermSession, data: string | Uint8Array) {
+    session.revision++
+    session.term?.write(data)
   }
 
   list() {
@@ -186,7 +204,7 @@ class TerminalManager {
     this.park().appendChild(element)
     const session: TermSession = {
       id, host, cwd: opts.cwd, label: opts.label, title: '', status: 'connecting', createdAt: Date.now(),
-      cols: 0, rows: 0, bytesIn: 0, bytesOut: 0, unread: false, bell: false, element, attempt: 0,
+      cols: 0, rows: 0, bytesIn: 0, bytesOut: 0, revision: 0, unread: false, bell: false, element, attempt: 0,
     }
     this.sessions.set(id, session)
     this.order.push(id)
@@ -226,6 +244,7 @@ class TerminalManager {
     term.onResize(({ cols, rows }) => {
       session.cols = cols
       session.rows = rows
+      session.revision++
       const ws = session.ws
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols, rows }))
       this.emit()
@@ -290,7 +309,7 @@ class TerminalManager {
     // 重连沿用同一个终端实例：回滚缓冲区里之前的输出都还在
     const reconnecting = !!session.term
     const term = session.term ?? this.makeTerminal(session)
-    if (reconnecting) term.write('\r\n\x1b[2m── 正在重新连接… ──\x1b[0m\r\n')
+    if (reconnecting) this.write(session, '\r\n\x1b[2m── 正在重新连接… ──\x1b[0m\r\n')
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const qs = new URLSearchParams({ host: session.host, cols: String(term.cols), rows: String(term.rows) })
@@ -302,16 +321,16 @@ class TerminalManager {
     const watchdog = window.setTimeout(() => {
       if (opened || session.attempt !== token) return
       this.detachSocket(session)
-      term.write('\r\n\x1b[31m连接超时：15 秒内没有完成握手\x1b[0m\r\n')
+      this.write(session, '\r\n\x1b[31m连接超时：15 秒内没有完成握手\x1b[0m\r\n')
       this.patch(id, { status: 'error', closedAt: Date.now() })
     }, HANDSHAKE_TIMEOUT)
     ws.onmessage = (event) => {
       const data = new Uint8Array(event.data as ArrayBuffer)
       session.bytesIn += data.length
-      term.write(data)
-      if (!session.element.isConnected || session.element.parentElement === this.parking) {
-        if (!session.unread) this.patch(id, { unread: true })
-      }
+      this.write(session, data)
+      const hidden = !session.element.isConnected || session.element.parentElement === this.parking
+      if (hidden && !session.unread) this.patch(id, { unread: true })
+      else this.emitTraffic()
     }
     ws.onopen = () => {
       opened = true
@@ -324,10 +343,10 @@ class TerminalManager {
       window.clearTimeout(watchdog)
       if (session.attempt !== token) return
       if (opened) {
-        term.write('\r\n\x1b[33m── 连接已关闭 ──\x1b[0m\r\n')
+        this.write(session, '\r\n\x1b[33m── 连接已关闭 ──\x1b[0m\r\n')
         this.patch(id, { status: 'closed', closedAt: Date.now() })
       } else {
-        term.write(`\r\n\x1b[31m无法连接到 ${session.host}${event.reason ? `：${event.reason}` : ''}\x1b[0m\r\n`)
+        this.write(session, `\r\n\x1b[31m无法连接到 ${session.host}${event.reason ? `：${event.reason}` : ''}\x1b[0m\r\n`)
         this.patch(id, { status: 'error', closedAt: Date.now() })
       }
     }
@@ -351,6 +370,7 @@ class TerminalManager {
     if (s.ws?.readyState !== WebSocket.OPEN) return
     s.ws.send(JSON.stringify({ type: 'input', data }))
     s.bytesOut += data.length
+    this.emitTraffic()
   }
 
   /** 快捷命令：发送到当前会话（或广播） */
@@ -418,12 +438,17 @@ class TerminalManager {
     this.emit()
   }
 
+  /** 关闭全部会话：登出时调用 */
+  closeAll() {
+    for (const id of [...this.order]) this.close(id)
+  }
+
   disconnect(id: string) {
     const s = this.sessions.get(id)
     if (!s) return
     s.attempt++
     this.detachSocket(s)
-    s.term?.write('\r\n\x1b[33m── 已手动断开 ──\x1b[0m\r\n')
+    this.write(s, '\r\n\x1b[33m── 已手动断开 ──\x1b[0m\r\n')
     this.patch(id, { status: 'closed', closedAt: Date.now() })
   }
 
@@ -442,7 +467,10 @@ class TerminalManager {
   }
 
   clear(id: string) {
-    this.sessions.get(id)?.term?.clear()
+    const s = this.sessions.get(id)
+    if (!s?.term) return
+    s.revision++
+    s.term.clear()
   }
 
   setBroadcast(on: boolean) {

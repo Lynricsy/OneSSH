@@ -424,7 +424,7 @@ export function TokensPage() {
     total: tokenList.length,
     allHosts: tokenList.filter((t) => t.all_hosts).length,
     manage: tokenList.filter((t) => t.manage_hosts).length,
-    policy: tokenList.filter((t) => t.command_policy && t.command_policy.mode !== 'off').length,
+    policy: tokenList.filter((t) => commandPolicyActive(t.command_policy)).length,
     restricted: tokenList.filter((t) => t.disabled_tools.length > 0).length,
   }
 

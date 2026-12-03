@@ -76,6 +76,24 @@ function strength(pw: string) {
   return { score, ...levels[score] }
 }
 
+/** 与后端 validatePassword 一致：按 Unicode 分小写字母、大写字母、数字、其他四类，返回出现的类别数 */
+function passwordClasses(pw: string) {
+  const kinds = new Set<string>()
+  for (const c of pw) kinds.add(/\p{Ll}/u.test(c) ? 'lower' : /\p{Lu}/u.test(c) ? 'upper' : /\p{Nd}/u.test(c) ? 'digit' : 'other')
+  return kinds.size
+}
+
+const STORE_DISABLED = '当前实例未启用账户存储：修改密码与用户名、查看登录设备与登录记录都不可用，密码只能通过 ONESSH_ADMIN_PASSWORD 设置。'
+
+function StoreDisabledNotice() {
+  return (
+    <p className="flex items-start gap-2 rounded-[10px] border border-warning/30 bg-warning/8 px-3 py-2 text-[12.5px] leading-5 text-warning">
+      <Info size={15} weight="fill" className="mt-0.5 shrink-0" />
+      {STORE_DISABLED}
+    </p>
+  )
+}
+
 const REASONS: Record<string, string> = {
   bad_password: '密码错误',
   bad_username: '用户名错误',
@@ -107,9 +125,11 @@ function SecurityTab() {
   const [username, setUsername] = useState('')
   useEffect(() => setUsername(account.data?.username ?? ''), [account.data?.username])
   const s = strength(next)
+  const nextLength = Array.from(next).length
+  // 规则与后端 validatePassword 保持一致：长度按字符计 8–128，四类字符至少两类
   const rules = [
-    { ok: next.length >= 8, label: '至少 8 个字符' },
-    { ok: [/[a-zA-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(next)).length >= 2, label: '包含字母、数字、符号中的两类' },
+    { ok: nextLength >= 8 && nextLength <= 128, label: nextLength > 128 ? '最多 128 个字符' : '至少 8 个字符' },
+    { ok: passwordClasses(next) >= 2, label: '包含小写字母、大写字母、数字、符号中的两类' },
     { ok: !!next && next !== current, label: '与当前密码不同' },
     { ok: !!next && next === confirm, label: '两次输入一致' },
   ]
@@ -129,6 +149,7 @@ function SecurityTab() {
 
   if (account.isLoading) return <Skeleton className="h-80 rounded-[12px]" />
   const info = account.data
+  const storeOff = !!info && !info.store_enabled
 
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
@@ -138,52 +159,58 @@ function SecurityTab() {
           修改登录密码
         </h2>
         <p className="mt-1 text-[12.5px] text-muted">修改后其他设备上的登录会立即失效，只保留当前这个会话。</p>
-        <form
-          className="mt-5 max-w-md space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (ready) void submit()
-          }}
-        >
-          <Field label="当前密码" required>
-            {(id) => <PasswordInput id={id} value={current} onChange={setCurrent} autoComplete="current-password" />}
-          </Field>
-          <Field label="新密码" required>
-            {(id) => <PasswordInput id={id} value={next} onChange={setNext} autoComplete="new-password" />}
-          </Field>
-          {next && (
-            <div>
-              <div className="flex gap-1">
-                {[0, 1, 2, 3].map((i) => (
-                  <span key={i} className="h-1.5 flex-1 rounded-full transition-colors" style={{ background: i < s.score ? s.color : 'var(--surface-2)' }} />
-                ))}
+        {storeOff ? (
+          <div className="mt-5 max-w-md">
+            <StoreDisabledNotice />
+          </div>
+        ) : (
+          <form
+            className="mt-5 max-w-md space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (ready) void submit()
+            }}
+          >
+            <Field label="当前密码" required>
+              {(id) => <PasswordInput id={id} value={current} onChange={setCurrent} autoComplete="current-password" />}
+            </Field>
+            <Field label="新密码" required>
+              {(id) => <PasswordInput id={id} value={next} onChange={setNext} autoComplete="new-password" />}
+            </Field>
+            {next && (
+              <div>
+                <div className="flex gap-1">
+                  {[0, 1, 2, 3].map((i) => (
+                    <span key={i} className="h-1.5 flex-1 rounded-full transition-colors" style={{ background: i < s.score ? s.color : 'var(--surface-2)' }} />
+                  ))}
+                </div>
+                <p className="mt-1 text-[11.5px]" style={{ color: s.color }}>
+                  强度：{s.label}
+                </p>
               </div>
-              <p className="mt-1 text-[11.5px]" style={{ color: s.color }}>
-                强度：{s.label}
+            )}
+            <Field label="确认新密码" required>
+              {(id) => <PasswordInput id={id} value={confirm} onChange={setConfirm} autoComplete="new-password" />}
+            </Field>
+            <ul className="grid gap-1 sm:grid-cols-2">
+              {rules.map((r) => (
+                <li key={r.label} className={cn('flex items-center gap-1.5 text-[12px]', r.ok ? 'text-success' : 'text-muted')}>
+                  {r.ok ? <Check size={13} weight="bold" /> : <span className="size-1.5 rounded-full bg-border-strong" />}
+                  {r.label}
+                </li>
+              ))}
+            </ul>
+            {error && (
+              <p className="flex items-center gap-2 rounded-[10px] border border-danger/25 bg-danger/8 px-3 py-2 text-[12.5px] text-danger">
+                <WarningCircle size={15} weight="fill" />
+                {error}
               </p>
-            </div>
-          )}
-          <Field label="确认新密码" required>
-            {(id) => <PasswordInput id={id} value={confirm} onChange={setConfirm} autoComplete="new-password" />}
-          </Field>
-          <ul className="grid gap-1 sm:grid-cols-2">
-            {rules.map((r) => (
-              <li key={r.label} className={cn('flex items-center gap-1.5 text-[12px]', r.ok ? 'text-success' : 'text-muted')}>
-                {r.ok ? <Check size={13} weight="bold" /> : <span className="size-1.5 rounded-full bg-border-strong" />}
-                {r.label}
-              </li>
-            ))}
-          </ul>
-          {error && (
-            <p className="flex items-center gap-2 rounded-[10px] border border-danger/25 bg-danger/8 px-3 py-2 text-[12.5px] text-danger">
-              <WarningCircle size={15} weight="fill" />
-              {error}
-            </p>
-          )}
-          <Button type="submit" variant="primary" disabled={!ready} loading={change.isPending}>
-            修改密码
-          </Button>
-        </form>
+            )}
+            <Button type="submit" variant="primary" disabled={!ready} loading={change.isPending}>
+              修改密码
+            </Button>
+          </form>
+        )}
       </Card>
 
       <div className="space-y-4">
@@ -194,11 +221,15 @@ function SecurityTab() {
           </h3>
           <div className="mt-4 space-y-3">
             <Field label="用户名" hint="登录时使用，不区分大小写">
-              {(id) => <Input id={id} value={username} onChange={(e) => setUsername(e.target.value)} maxLength={32} />}
+              {(id) => <Input id={id} value={username} onChange={(e) => setUsername(e.target.value)} maxLength={32} disabled={storeOff} />}
             </Field>
-            <Button size="sm" variant="outline" disabled={!username.trim() || username === info?.username} loading={rename.isPending} onClick={() => rename.mutate(username.trim())}>
-              保存用户名
-            </Button>
+            {storeOff ? (
+              <p className="text-[11.5px] text-muted">未启用账户存储，用户名不可修改。</p>
+            ) : (
+              <Button size="sm" variant="outline" disabled={!username.trim() || username === info?.username} loading={rename.isPending} onClick={() => rename.mutate(username.trim())}>
+                保存用户名
+              </Button>
+            )}
           </div>
         </Card>
         <Card className="p-5">
@@ -217,7 +248,7 @@ function SecurityTab() {
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted">在线设备</dt>
-              <dd className="text-text">{info?.sessions.length ?? 0} 个</dd>
+              <dd className="text-text">{storeOff ? '—' : `${info?.sessions.length ?? 0} 个`}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted">24 小时失败登录</dt>
@@ -239,6 +270,7 @@ function SessionsTab() {
   const revokeOthers = useRevokeOthers()
   const [confirmAll, setConfirmAll] = useState(false)
   if (account.isLoading) return <Skeleton className="h-60 rounded-[12px]" />
+  if (account.data && !account.data.store_enabled) return <StoreDisabledNotice />
   const sessions = account.data?.sessions ?? []
   return (
     <Card className="overflow-hidden p-0">
@@ -297,6 +329,7 @@ function SessionsTab() {
 function LoginsTab() {
   const account = useAccount()
   if (account.isLoading) return <Skeleton className="h-60 rounded-[12px]" />
+  if (account.data && !account.data.store_enabled) return <StoreDisabledNotice />
   const logins = account.data?.logins ?? []
   return (
     <Card className="overflow-hidden p-0">
@@ -380,7 +413,7 @@ function PrefsTab() {
       </Card>
       <Card className="p-5">
         <h3 className="text-[14px] font-semibold text-text">自动锁定</h3>
-        <p className="mt-1 text-[12.5px] text-muted">一段时间没有操作就自动退出登录（只对本浏览器生效）。终端会话不受影响直到页面刷新。</p>
+        <p className="mt-1 text-[12.5px] text-muted">一段时间没有操作就自动退出登录（只对本浏览器生效），退出时会关闭本页打开的终端会话。</p>
         <Select
           className="mt-3 w-56"
           value={idle}
@@ -446,7 +479,7 @@ function AboutTab() {
     ['数据目录', <span className="font-mono">{s.data_dir}</span>],
     ['数据库大小', formatSize(s.db_bytes)],
     ['主密钥来源', s.master_key_source],
-    ['自动定位', s.geoip ? '开启（ip-api.com）' : '关闭'],
+    ['自动定位', s.geoip ? '开启（ipwho.is，HTTPS）' : '关闭（设置 ONESSH_GEOIP=on 开启）'],
     ['运行平台', `${s.platform} · ${s.go_version} · PID ${s.pid}`],
     ['纳管资源', `${s.hosts} 台主机 · ${s.keys} 把密钥 · ${s.tokens} 个令牌`],
   ]

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoSphere } from 'd3-geo'
 import { feature, mesh } from 'topojson-client'
 import type { GeometryCollection, Topology } from 'topojson-specification'
@@ -120,12 +120,50 @@ export function WorldMap({
     return () => svg.removeEventListener('wheel', onWheel)
   }, [interactive])
 
-  const showTip = (event: React.MouseEvent, content: Omit<Tip, 'x' | 'y'>) => {
+  // 只依赖 ref 与 setState，保持引用稳定，下面缓存的国家图层才不会因它失效
+  const showTip = useCallback((event: React.MouseEvent, content: Omit<Tip, 'x' | 'y'>) => {
     if (drag.current?.moved) return
     const rect = wrapRef.current?.getBoundingClientRect()
     if (!rect) return
     setTip({ ...content, x: event.clientX - rect.left, y: event.clientY - rect.top })
-  }
+  }, [])
+
+  // 底图（海洋、经纬网、约 250 个国家、国界）只随投影变化：悬停、拖拽、缩放时不再重算 path，
+  // 国家图层的元素也原样复用，React 直接跳过这棵子树，每次交互只重渲染提示与变换
+  const basePaths = useMemo(
+    () => ({
+      sphere: path(SPHERE) ?? '',
+      graticule: path(GRATICULE) ?? '',
+      borders: path(BORDERS) ?? '',
+      countries: COUNTRY_FEATURES.map((country) => path(country) ?? ''),
+    }),
+    [path],
+  )
+  const countryLayer = useMemo(
+    () =>
+      COUNTRY_FEATURES.map((country, index) => {
+        const id = String(country.id ?? '')
+        const stat = countries.get(id)
+        return (
+          <path
+            key={`${id}-${index}`}
+            d={basePaths.countries[index]}
+            className={cn('map-country', stat && 'map-country-active')}
+            style={{ fill: countryFill(stat?.count ?? 0) }}
+            onMouseMove={(event) =>
+              showTip(event, {
+                title: countryNameByNumeric(id) ?? country.properties?.name ?? '未知地区',
+                subtitle: stat ? `${stat.count} 台服务器` : '暂无服务器',
+                lines: stat?.hosts.slice(0, 6),
+                color: stat ? 'var(--accent)' : undefined,
+              })
+            }
+            onMouseLeave={() => setTip(null)}
+          />
+        )
+      }),
+    [basePaths, countries, showTip],
+  )
 
   const scale = view.k
   const markerR = 5.5 / scale
@@ -190,30 +228,10 @@ export function WorldMap({
           </filter>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${scale})`}>
-          <path d={path(SPHERE) ?? ''} fill={`url(#ocean-${uid})`} stroke="var(--map-edge)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          <path d={path(GRATICULE) ?? ''} fill="none" stroke="var(--map-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
-          {COUNTRY_FEATURES.map((country, index) => {
-            const id = String(country.id ?? '')
-            const stat = countries.get(id)
-            return (
-              <path
-                key={`${id}-${index}`}
-                d={path(country) ?? ''}
-                className={cn('map-country', stat && 'map-country-active')}
-                style={{ fill: countryFill(stat?.count ?? 0) }}
-                onMouseMove={(event) =>
-                  showTip(event, {
-                    title: countryNameByNumeric(id) ?? country.properties?.name ?? '未知地区',
-                    subtitle: stat ? `${stat.count} 台服务器` : '暂无服务器',
-                    lines: stat?.hosts.slice(0, 6),
-                    color: stat ? 'var(--accent)' : undefined,
-                  })
-                }
-                onMouseLeave={() => setTip(null)}
-              />
-            )
-          })}
-          <path d={path(BORDERS) ?? ''} fill="none" stroke="var(--map-border)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+          <path d={basePaths.sphere} fill={`url(#ocean-${uid})`} stroke="var(--map-edge)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <path d={basePaths.graticule} fill="none" stroke="var(--map-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
+          {countryLayer}
+          <path d={basePaths.borders} fill="none" stroke="var(--map-border)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" pointerEvents="none" />
 
           {showArcs &&
             origin &&

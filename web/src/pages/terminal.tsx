@@ -26,6 +26,7 @@ import {
 } from '@phosphor-icons/react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import type { ApiError } from '@/api/client'
 import { uploadWithProgress } from '@/api/fs'
 import { useHosts } from '@/api/queries'
 import { CountryFlag } from '@/components/country-flag'
@@ -93,12 +94,14 @@ function TermPane({
   onFocus,
   showHeader,
   onDropFiles,
+  onClose,
 }: {
   session?: TermSession
   focused: boolean
   onFocus: () => void
   showHeader: boolean
   onDropFiles: (session: TermSession, files: File[]) => void
+  onClose: (session: TermSession) => void
 }) {
   const mountRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -152,7 +155,7 @@ function TermPane({
             {sessionName(session)}
             {session.title && <span className="text-white/45"> · {session.title}</span>}
           </span>
-          <button type="button" title="关闭" onClick={() => terminals.close(session.id)} className="rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-white">
+          <button type="button" title="关闭" onClick={() => onClose(session)} className="rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-white">
             <X size={11} weight="bold" />
           </button>
         </div>
@@ -167,7 +170,7 @@ function TermPane({
               <ArrowClockwise size={13} />
               重新连接
             </Button>
-            <Button size="sm" variant="ghost" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={() => terminals.close(session.id)}>
+            <Button size="sm" variant="ghost" className="text-white/70 hover:bg-white/10 hover:text-white" onClick={() => onClose(session)}>
               关闭
             </Button>
           </div>
@@ -200,7 +203,8 @@ export function TerminalPage() {
   const [editingSnippet, setEditingSnippet] = useState<Snippet | null>(null)
   const [renaming, setRenaming] = useState<TermSession | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [search, setSearch] = useState<{ open: boolean; q: string; hits: Array<{ row: number; col: number }>; i: number }>({ open: false, q: '', hits: [], i: 0 })
+  // key = 会话 id + 缓冲区版本：命中位置只在同一会话、同一份缓冲区内容上有效
+  const [search, setSearch] = useState<{ open: boolean; q: string; hits: Array<{ row: number; col: number }>; i: number; key: string }>({ open: false, q: '', hits: [], i: 0, key: '' })
   const [dragTab, setDragTab] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   useClock()
@@ -230,6 +234,9 @@ export function TerminalPage() {
     if (activeId && sessions.some((s) => s.id === activeId)) return
     setActiveId(sessions[sessions.length - 1]?.id ?? null)
   }, [sessions, activeId])
+
+  // 切换会话：上一个会话的命中计数不再适用
+  useEffect(() => setSearch((st) => ({ ...st, hits: [], i: 0 })), [activeId])
 
   // 维护分屏窗格里的会话：保留仍存在的，空位按标签顺序补齐，焦点窗格始终显示当前会话
   useEffect(() => {
@@ -281,13 +288,23 @@ export function TerminalPage() {
 
   const runSearch = (q: string, step = 0) => {
     if (!active) return
-    const hits = q === search.q && search.hits.length ? search.hits : terminals.search(active.id, q)
+    const key = `${active.id}:${terminals.get(active.id)?.revision ?? 0}`
+    const cached = q === search.q && search.key === key && search.hits.length > 0
+    // 切换了会话或有新输出：缓存的命中可能已不存在，重新查找
+    const hits = cached ? search.hits : terminals.search(active.id, q)
     if (!hits.length) {
-      setSearch({ open: true, q, hits: [], i: 0 })
+      setSearch({ open: true, q, hits: [], i: 0, key })
       return
     }
-    const i = q === search.q ? (search.i + step + hits.length) % hits.length : hits.length - 1
-    setSearch({ open: true, q, hits, i })
+    let i = hits.length - 1
+    if (cached) i = (search.i + step + hits.length) % hits.length
+    else if (q === search.q && search.key.startsWith(`${active.id}:`)) {
+      // 同一会话缓冲区有变化：从上次停留的命中继续，找不到就从最后一个开始
+      const prev = search.hits[search.i]
+      const at = prev ? hits.findIndex((h) => h.row === prev.row && h.col === prev.col) : -1
+      if (at >= 0) i = (at + step + hits.length) % hits.length
+    }
+    setSearch({ open: true, q, hits, i, key })
     terminals.reveal(active.id, hits[i], q.length)
   }
 
@@ -306,12 +323,22 @@ export function TerminalPage() {
     const host = hosts.find((h) => h.name === s.host)
     if (!host) return
     const dir = s.cwd || '~'
+    const upload = (file: File, dest: string, id: string | number, overwrite: boolean) => {
+      uploadWithProgress(host.id, dest, file, (loaded, total) => toast.loading(`上传 ${file.name}：${Math.round((loaded / Math.max(1, total)) * 100)}%`, { id }), overwrite).promise
+        .then(() => toast.success(`已上传到 ${dest}`, { id }))
+        .catch((e: ApiError) => {
+          // 目标已存在：问过用户才覆盖，不静默替换远端文件
+          if (e.status === 409 && !overwrite) {
+            if (window.confirm(`${s.host}:${dest} 已存在，要覆盖吗？`)) upload(file, dest, id, true)
+            else toast.info(`已跳过 ${file.name}：目标已存在`, { id })
+            return
+          }
+          toast.error(`上传失败：${e.message}`, { id })
+        })
+    }
     for (const file of files) {
       const dest = `${dir.replace(/\/+$/, '')}/${file.name}`
-      const id = toast.loading(`上传 ${file.name} → ${s.host}:${dest}`)
-      uploadWithProgress(host.id, dest, file, (loaded, total) => toast.loading(`上传 ${file.name}：${Math.round((loaded / Math.max(1, total)) * 100)}%`, { id })).promise
-        .then(() => toast.success(`已上传到 ${dest}`, { id }))
-        .catch((e: Error) => toast.error(`上传失败：${e.message}`, { id }))
+      upload(file, dest, toast.loading(`上传 ${file.name} → ${s.host}:${dest}`), false)
     }
   }
 
@@ -575,6 +602,7 @@ export function TerminalPage() {
                     if (id) setActiveId(id)
                   }}
                   onDropFiles={uploadToSession}
+                  onClose={closeSession}
                 />
               ))}
             </div>
@@ -586,7 +614,7 @@ export function TerminalPage() {
               <input
                 autoFocus
                 value={search.q}
-                onChange={(event) => setSearch({ open: true, q: event.target.value, hits: [], i: 0 })}
+                onChange={(event) => setSearch({ open: true, q: event.target.value, hits: [], i: 0, key: '' })}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') runSearch(search.q, event.shiftKey ? 1 : -1)
                   if (event.key === 'Escape') {

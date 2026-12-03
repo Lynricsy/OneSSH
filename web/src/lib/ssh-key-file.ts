@@ -127,15 +127,19 @@ export function keyNameFromFile(fileName: string) {
   return (name || 'imported-key').slice(0, 64)
 }
 
-/** 名称在网关内唯一：撞名时自动追加 -2、-3…，用户仍可手动改 */
+const MAX_KEY_NAME = 64
+
+/** 名称在网关内唯一：撞名时自动追加 -2、-3…，用户仍可手动改。后端按字符数限制 64，加后缀前先截短 base */
 export function uniqueKeyName(base: string, existing: string[]) {
   const taken = new Set(existing.map((name) => name.toLowerCase()))
   if (!taken.has(base.toLowerCase())) return base
+  const chars = Array.from(base)
+  const withSuffix = (suffix: string) => `${chars.slice(0, MAX_KEY_NAME - suffix.length).join('')}${suffix}`
   for (let i = 2; i < 1000; i++) {
-    const candidate = `${base}-${i}`
+    const candidate = withSuffix(`-${i}`)
     if (!taken.has(candidate.toLowerCase())) return candidate
   }
-  return `${base}-${Date.now()}`
+  return withSuffix(`-${Date.now()}`)
 }
 
 const ALGORITHM_LABELS: Record<string, string> = {

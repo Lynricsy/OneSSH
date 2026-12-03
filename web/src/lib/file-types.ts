@@ -54,7 +54,8 @@ export function kindOf(name: string, directory = false): FileKind {
 
 export const isExtractable = (name: string) => EXTRACTABLE.has(ext(name))
 
-const ICONS: Record<string, { icon: Icon; color: string }> = {
+// 用 Map 而不是普通对象：扩展名来自用户文件名，`x.constructor` 之类不能命中原型链上的属性
+const ICONS = new Map<string, { icon: Icon; color: string }>(Object.entries({
   js: { icon: FileJs, color: '#eab308' },
   mjs: { icon: FileJs, color: '#eab308' },
   cjs: { icon: FileJs, color: '#eab308' },
@@ -93,7 +94,7 @@ const ICONS: Record<string, { icon: Icon; color: string }> = {
   key: { icon: FileLock, color: '#f59e0b' },
   pem: { icon: FileLock, color: '#f59e0b' },
   pub: { icon: FileLock, color: '#f59e0b' },
-}
+}))
 
 export function iconOf(name: string, directory: boolean, symlink = false): { icon: Icon; color: string } {
   if (directory) {
@@ -102,7 +103,8 @@ export function iconOf(name: string, directory: boolean, symlink = false): { ico
   }
   if (symlink) return { icon: LinkSimple, color: '#38bdf8' }
   const e = ext(name)
-  if (ICONS[e]) return ICONS[e]
+  const known = ICONS.get(e)
+  if (known) return known
   if (/^(dockerfile|makefile|\.env.*|\.bashrc|\.profile|\.zshrc|\.gitignore)$/i.test(name)) return { icon: Gear, color: '#64748b' }
   switch (kindOf(name)) {
     case 'image':
@@ -128,15 +130,16 @@ export function languageOf(name: string): string {
   if (/^\.(bashrc|bash_profile|profile|zshrc|bash_aliases)$/.test(lower)) return 'shell'
   if (lower.startsWith('.env')) return 'properties'
   const e = ext(name)
-  const map: Record<string, string> = {
+  const map = new Map(Object.entries({
     js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx', ts: 'typescript', tsx: 'tsx',
     json: 'json', json5: 'json', py: 'python', yml: 'yaml', yaml: 'yaml', md: 'markdown', markdown: 'markdown',
     html: 'html', htm: 'html', vue: 'html', css: 'css', scss: 'css', less: 'css', sql: 'sql', xml: 'xml', svg: 'xml',
     go: 'go', sh: 'shell', bash: 'shell', zsh: 'shell', toml: 'toml', ini: 'properties', conf: 'nginx', cfg: 'properties',
-    properties: 'properties', service: 'properties', lua: 'lua', rb: 'ruby', pl: 'perl', php: 'php', rs: 'rust',
+    properties: 'properties', service: 'properties', lua: 'lua', rb: 'ruby', pl: 'perl', php: 'text', rs: 'rust',
     java: 'java', c: 'c', h: 'c', cpp: 'cpp', hpp: 'cpp', cs: 'csharp', kt: 'kotlin', swift: 'swift', ps1: 'powershell',
-  }
-  return map[e] ?? 'text'
+  }))
+  // php 编辑器暂无语法包，按纯文本打开，避免语言下拉框里出现无对应选项的值
+  return map.get(e) ?? 'text'
 }
 
 export function formatSize(bytes: number) {
@@ -166,7 +169,9 @@ export const LANGUAGES: Array<{ value: string; label: string }> = [
   { value: 'dockerfile', label: 'Dockerfile' },
   { value: 'python', label: 'Python' },
   { value: 'javascript', label: 'JavaScript' },
+  { value: 'jsx', label: 'JSX' },
   { value: 'typescript', label: 'TypeScript' },
+  { value: 'tsx', label: 'TSX' },
   { value: 'go', label: 'Go' },
   { value: 'html', label: 'HTML' },
   { value: 'css', label: 'CSS' },
@@ -178,4 +183,10 @@ export const LANGUAGES: Array<{ value: string; label: string }> = [
   { value: 'java', label: 'Java' },
   { value: 'c', label: 'C' },
   { value: 'cpp', label: 'C++' },
+  { value: 'csharp', label: 'C#' },
+  { value: 'kotlin', label: 'Kotlin' },
+  { value: 'swift', label: 'Swift' },
+  { value: 'ruby', label: 'Ruby' },
+  { value: 'perl', label: 'Perl' },
+  { value: 'powershell', label: 'PowerShell' },
 ]
