@@ -109,6 +109,19 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 	if err := os.Symlink("../etc", filepath.Join(root, "tmp/x")); err != nil {
 		t.Skipf("当前平台无法创建符号链接: %v", err)
 	}
+	// 父目录与末级都是链接：字面路径 tmp/x/ssh/authorized_keys2 与全量真实路径 tmp/decoy 都不在
+	// etc/ssh 下，rename 替换的却是 etc/ssh/authorized_keys2 这个目录项。
+	decoy := filepath.Join(root, "tmp/decoy")
+	if err := os.WriteFile(decoy, []byte("decoy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	protectedLink := filepath.Join(root, "etc/ssh/authorized_keys2")
+	if err := os.Symlink(decoy, protectedLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root+"/home/u", filepath.Join(root, "tmp/hl")); err != nil {
+		t.Fatal(err)
+	}
 	policy, err := pathpolicy.Parse("deny", []string{root + "/etc/ssh", "~/.ssh/authorized_keys"})
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +154,8 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 		{"~ 规则", "file_write", map[string]any{"host": "box", "path": "~/.ssh/authorized_keys", "content": "x"}, "~/.ssh/authorized_keys"},
 		{"file_edit", "file_edit", map[string]any{"host": "box", "path": root + "/tmp/x/ssh/k", "edits": []map[string]string{{"old_text": "a", "new_text": "b"}}}, "真实路径"},
 		{"file_transfer 目标", "file_transfer", map[string]any{"src_host": "box", "src_path": "/etc/hostname", "dst_host": "box", "dst_path": root + "/tmp/x/ssh/k"}, "真实路径"},
+		{"父目录与末级都是链接", "file_write", map[string]any{"host": "box", "path": root + "/tmp/x/ssh/authorized_keys2", "content": "x"}, "实际改写的目录项 " + protectedLink},
+		{"file_transfer 父目录与末级都是链接", "file_transfer", map[string]any{"src_host": "box", "src_path": decoy, "dst_host": "box", "dst_path": root + "/tmp/x/ssh/authorized_keys2"}, "实际改写的目录项 " + protectedLink},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			text := toolText(callTool(t, ctx, session, tc.tool, tc.args))
@@ -152,8 +167,14 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "etc/ssh/sshd_config")); !os.IsNotExist(err) {
 		t.Fatalf("被拒绝的写入不应落盘: %v", err)
 	}
-	if n := countRows(t, h, `SELECT count(*) FROM audit WHERE outcome=? AND deny_reason LIKE '路径策略%'`, store.AuditOutcomeDenied); n != 5 {
-		t.Fatalf("路径策略拒绝应落成 5 条 denied 审计，实际 %d", n)
+	if info, err := os.Lstat(protectedLink); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("受保护的目录项不应被 rename 替换: %v", err)
+	}
+	if data, _ := os.ReadFile(decoy); string(data) != "decoy" {
+		t.Fatalf("链接目标不应被改写: %q", data)
+	}
+	if n := countRows(t, h, `SELECT count(*) FROM audit WHERE outcome=? AND deny_reason LIKE '路径策略%'`, store.AuditOutcomeDenied); n != 7 {
+		t.Fatalf("路径策略拒绝应落成 7 条 denied 审计，实际 %d", n)
 	}
 
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "file_write", Arguments: map[string]any{"host": "box", "path": "notes/ok.txt", "content": "ok"}})
@@ -162,6 +183,18 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "home/u/notes/ok.txt")); err != nil || string(data) != "ok" {
 		t.Fatalf("放行的写入内容 = %q, %v", data, err)
+	}
+
+	// 经目录链接放行的写入落在校验过的真实目录项上，临时文件不残留在链接路径下。
+	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "file_write", Arguments: map[string]any{"host": "box", "path": root + "/tmp/hl/via-link.txt", "content": "via"}})
+	if err != nil || result.IsError {
+		t.Fatalf("经目录链接的写入应放行: %v %s", err, toolText(result))
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "home/u/via-link.txt")); err != nil || string(data) != "via" {
+		t.Fatalf("经目录链接的写入内容 = %q, %v", data, err)
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(root, "home/u/*.onessh-tmp-*")); len(leftovers) != 0 {
+		t.Fatalf("临时文件残留: %q", leftovers)
 	}
 }
 

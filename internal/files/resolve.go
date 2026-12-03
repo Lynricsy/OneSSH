@@ -16,11 +16,15 @@ type RemoteFS interface {
 	ReadLink(string) (string, error)
 }
 
-// Target 是写入目标在远端的两种形态，供路径策略判定。
+// Target 是写入目标在远端的几种形态，供路径策略判定。
 type Target struct {
 	// Path 是 ~ 与相对路径展开后按字面规范化的绝对路径。
 	Path string
-	// Real 是沿符号链接逐级解析后的真实路径；不存在的尾部按字面拼接。
+	// Entry 是写入实际替换的目录项：真实父目录 + 未解引用的末级名。
+	// Write/Transfer 以 rename 落盘，rename 跟随父目录中的符号链接、却不跟随末级链接，
+	// 替换的正是这个目录项；它必须交给写入方作为唯一目标，见 mcpserver.writeTarget。
+	Entry string
+	// Real 是沿符号链接逐级解析后的真实路径，末级链接也解引用；不存在的尾部按字面拼接。
 	Real string
 	// Homes 是登录目录的字面与真实形态（去重），只在 withHome 时填充。
 	Homes []string
@@ -54,11 +58,22 @@ func ResolveTarget(fs RemoteFS, file string, withHome bool) (Target, error) {
 	case !strings.HasPrefix(file, "/"):
 		abs = home + "/" + file
 	}
-	real, err := realPath(fs, abs)
+	// 末级名必须是真实文件名：以 /、/. 或 /.. 结尾时 rename 的目标目录项无从确定。
+	name := abs[strings.LastIndexByte(abs, '/')+1:]
+	if name == "" || name == "." || name == ".." {
+		return Target{}, fmt.Errorf("目标路径 %q 必须以文件名结尾", file)
+	}
+	parent, err := realPath(fs, abs[:len(abs)-len(name)])
 	if err != nil {
 		return Target{}, err
 	}
-	t := Target{Path: path.Clean(abs), Real: real}
+	entry := path.Join(parent, name)
+	// 父目录已是真实路径，这一轮只可能在末级遇到符号链接。
+	real, err := realPath(fs, entry)
+	if err != nil {
+		return Target{}, err
+	}
+	t := Target{Path: path.Clean(abs), Entry: entry, Real: real}
 	if withHome {
 		realHome, err := realPath(fs, home)
 		if err != nil {
