@@ -24,12 +24,10 @@ import (
 )
 
 // startSFTPServer 起一个只提供 sftp 子系统的进程内 SSH 服务，文件操作落在本机真实目录上，
-// 符号链接因此是真的符号链接。协议路径直接映射到本机文件系统，只有本机是 POSIX 时才能模拟 POSIX 远端。
+// 符号链接因此是真的符号链接。协议路径直接映射到本机文件系统，只有本机是 POSIX 时才能模拟 POSIX 远端，
+// 调用方需先在 Windows 上跳过。
 func startSFTPServer(t *testing.T, workDir string) int {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("本地 SFTP 服务端在 Windows 上按盘符路径解析，无法模拟 POSIX 远端")
-	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +97,10 @@ func serveSFTPConn(raw net.Conn, config *ssh.ServerConfig, workDir string) {
 }
 
 func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
+	// 规则与远端都是 POSIX 路径，Windows 上的临时目录既不是合法规则，也无法经本地 SFTP 服务端模拟远端。
+	if runtime.GOOS == "windows" {
+		t.Skip("本地 SFTP 服务端在 Windows 上按盘符路径解析，无法模拟 POSIX 远端")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
