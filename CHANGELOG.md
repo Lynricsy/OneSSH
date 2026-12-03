@@ -7,6 +7,13 @@
 ### 新增
 
 - 文件写入路径策略：`ONESSH_PATH_POLICY=off|deny` 配合 `ONESSH_PATH_DENY`（一行一条绝对路径或 `~/` 路径，按路径分量匹配；未配置时使用内置的提权/持久化落点列表，配置后整体替换），默认 `off` 保持现有行为。`file_write` / `file_edit` 的目标路径与 `file_transfer` 的 `dst_path` 在写入前判定；启用后经 SFTP 逐级 `lstat` / `readlink` 在远端解析，字面路径、真实路径与实际改写的目录项（真实父目录 + 未解引用的末级名，对应 rename 的真实替换对象）任一命中即拒绝，放行后写入直接使用这个已校验的目录项；符号链接与 `..` 穿越不能绕过，解析失败按拒绝处理。拒绝审计为 `outcome=denied`，服务器 `instructions` 同步说明拒绝语义（[#40](https://github.com/Lynricsy/OneSSH/issues/40)）。
+- Web 控制台改版（[#41](https://github.com/Lynricsy/OneSSH/pull/41)，作者 @yunwuee）：多服务器文件管理（多标签、单栏/左右/上下双栏、跨主机流式复制与移动、后台传输与冲突处理、CodeMirror 在线编辑与 SHA-256 冲突检测、压缩/解压、图片/音视频/PDF 预览、拖拽上传）；会话常驻的多标签终端（分屏、同步输入、输出搜索、从文件管理器「在终端中打开」）；服务器档案 `GET /api/v1/hosts/{id}/sysinfo`；用户名 + 密码登录、控制台改密码（bcrypt）、服务端会话表与登录记录、空闲自动退出、`ONESSH_ADMIN_RESET`；SSH 私钥拖拽上传与 MCP `keys_list` / `key_generate` / `key_import`；主机分布地图与 SSH 握手延迟；命令面板。
+- Web 控制台主机分布地图的自动定位默认关闭：设置 `ONESSH_GEOIP=on`（兼容 `1` / `true`）才会经 HTTPS 把主机公网 IP 发给 ipwho.is 定位；未开启时只显示手动标注的位置，不发起任何对外查询，也不返回此前缓存的自动结果。`GET /api/v1/geo` 响应以顶层 `auto_lookup` 字段表示是否启用自动定位（[#41](https://github.com/Lynricsy/OneSSH/pull/41)）。
+
+### 变更
+
+- 管理员会话 Cookie 格式升级为 `v2`，升级后所有已登录的浏览器需要重新登录一次（[#41](https://github.com/Lynricsy/OneSSH/pull/41)）。
+- 文件写入的「目标不支持覆盖 rename」回退改为先把原文件改名为同目录备份、替换成功后再删除，替换失败时恢复原文件，不再出现先删原文件、再改名失败而丢文件的情况；覆盖写入优先使用 `posix-rename@openssh.com`。
 
 ## [0.1.22] - 2026-11-26
 

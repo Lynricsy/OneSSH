@@ -198,7 +198,12 @@ func TestEndToEnd(t *testing.T) {
 	base := strings.TrimSuffix(url, "/mcp")
 	jar, _ := cookiejar.New(nil)
 	admin := &http.Client{Jar: jar, Timeout: 30 * time.Second}
-	request[map[string]bool](t, admin, http.MethodPost, base+"/api/v1/login", map[string]string{"password": "test123"})
+	// 登录响应除 ok 外还带 username、expires_at，只断言 ok。
+	if login := request[struct {
+		OK bool `json:"ok"`
+	}](t, admin, http.MethodPost, base+"/api/v1/login", map[string]string{"password": "test123"}); !login.OK {
+		t.Fatal("管理员登录失败")
+	}
 	createHost := func(name string) hostView {
 		return request[hostView](t, admin, http.MethodPost, base+"/api/v1/hosts", map[string]any{"name": name, "addr": name, "port": 2222, "username": "test", "auth_type": "password", "password": "pass", "monitor_enabled": true})
 	}

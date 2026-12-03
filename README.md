@@ -148,7 +148,7 @@ flowchart LR
 | **多媒体** | PNG、JPEG、GIF 首帧、WebP 的查看与缩放 |
 | **监控** | Linux CPU、内存、负载、磁盘指标采集，保留 7 天 |
 | **记忆** | 每台主机独立 bank + 全局 bank；FTS5、重要度与时近度混合召回，可选 OpenAI 兼容语义向量 |
-| **控制台** | React 管理界面、记忆筛选与删除、SSE 实时活动流、Ghostty Web 浏览器终端 |
+| **控制台** | React 管理界面、多服务器文件管理（多标签与双栏、跨主机复制/移动、在线编辑、压缩解压、预览）、常驻多会话终端与分屏、服务器档案、主机分布地图、记忆筛选与删除、SSE 实时活动流 |
 | **审计** | 结构化审计记录，保留调用令牌名称与 ID；文件正文与编辑内容只留长度摘要 |
 
 > [!NOTE]
@@ -381,7 +381,9 @@ export ONESSH_PATH_DENY='/etc/sudoers
 |---|:---:|---|---|
 | `ONESSH_MASTER_KEY` | * | — | 64 位十六进制字符串，即 32 字节主密钥 |
 | `ONESSH_MASTER_KEY_FILE` | * | — | 主密钥文件路径，内容同上（允许首尾空白与换行）；适合 Docker secrets、systemd credential 等只读文件注入，避免明文出现在环境变量 |
-| `ONESSH_ADMIN_PASSWORD` | ✅ | — | WebUI 管理员密码 |
+| `ONESSH_ADMIN_PASSWORD` | ✅ | — | WebUI 管理员初始密码；在控制台「系统设置」改过密码后以库中的 bcrypt 摘要为准，此变量只在未改过密码时生效 |
+| `ONESSH_ADMIN_RESET` | | — | 设为 `1` / `true` 启动一次：清除控制台设置的密码、恢复为 `ONESSH_ADMIN_PASSWORD`，并注销全部登录会话；恢复后请去掉该变量 |
+| `ONESSH_GEOIP` | | `off` | 主机分布地图的自动定位：`on`（兼容 `1` / `true`）时经 HTTPS 把主机公网 IP 发给 ipwho.is 查询位置；默认关闭，只显示手动标注的位置，不发起任何对外查询 |
 | `ONESSH_LISTEN` | | `:8866` | HTTP 监听地址 |
 | `ONESSH_PUBLIC_URL` | | 按请求推导 | 对外访问来源，如 `https://ssh.example.com`；生产 OAuth 部署应显式设置，同时决定是否发布 MCP 服务器图标 |
 | `ONESSH_DATA_DIR` | | `/data` | SQLite 与 artifact 数据目录 |
@@ -544,7 +546,7 @@ docker pull lynricsy/onessh:latest
 
 **Web 会话**
 
-- WebUI 使用 24 小时 HMAC Cookie，OAuth 同意页复用同一个管理员会话。
+- WebUI 会话令牌只在服务端保存其 SHA-256，默认 24 小时，勾选「记住我」为 30 天；「系统设置」可查看与单独注销各设备，修改密码时自动注销其他设备。OAuth 同意页复用同一个管理员会话。
 - WebUI 的每一个响应（含登录页与 OAuth 同意页）都带 `Content-Security-Policy: frame-ancestors 'none'` 与 `X-Frame-Options: DENY`，阻断第三方页面嵌入发起的点击劫持。
 - 生产环境必须通过 HTTPS 反向代理访问。
 
