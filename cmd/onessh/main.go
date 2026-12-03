@@ -59,6 +59,7 @@ func main() {
 		DisabledTools:  cfg.DisabledTools,
 		CommandPolicy:  cfg.CommandPolicy,
 		CommandEnvKeys: cfg.CommandEnvKeys,
+		PathPolicy:     cfg.PathPolicy,
 	})
 	defer mcpService.Close()
 	adminAuth := webapi.NewAdminAuth(cfg.AdminPassword, cfg.MasterKey)

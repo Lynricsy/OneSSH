@@ -15,7 +15,8 @@ import (
 // commandPolicy 表示当前请求至少有一层命令策略启用（实例级或令牌级）。
 // 初始 instructions 只能反映实例级；令牌级由 installTokenDenylist 在 initialize 与
 // server/discover 的响应上按请求重写，避免静态提示词与当前令牌的实际策略不一致。
-func serverInstructions(disabled toolgroups.Disabled, commandPolicy bool) string {
+// pathPolicy 只有实例级，表示文件写入路径策略是否启用。
+func serverInstructions(disabled toolgroups.Disabled, commandPolicy, pathPolicy bool) string {
 	on := disabled.Enabled
 	sections := make([]string, 0, 8)
 
@@ -104,6 +105,9 @@ func serverInstructions(disabled toolgroups.Disabled, commandPolicy bool) string
 			}
 		}
 		sections = append(sections, policy)
+	}
+	if pathPolicy && on(toolgroups.Files) {
+		sections = append(sections, "【路径策略】网关已启用文件写入路径策略：file_write、file_edit 的 path 与 file_transfer 的 dst_path 会先在远端逐级解析符号链接，字面路径或真实路径命中管理员配置的受保护路径时直接拒绝，返回“网关路径策略拒绝了本次调用”。这是策略拦截，不是主机连不上；原样重试不会成功，也不要改用符号链接、.. 或其他别名路径去写同一个位置，应告知用户由管理员处理。")
 	}
 
 	var care []string

@@ -70,6 +70,10 @@ func (s *Server) registerFiles(f *files.Manager) {
 		if _, err := AuthorizedHost(ctx, in.Host); err != nil {
 			return errorResult(err.Error()), files.WriteResult{}, nil
 		}
+		target, denied := s.writeTarget(ctx, in.Host, in.Path)
+		if denied != nil {
+			return denied, files.WriteResult{}, nil
+		}
 		mode := os.FileMode(0o644)
 		if in.Mode != "" {
 			v, err := strconv.ParseUint(in.Mode, 8, 32)
@@ -78,7 +82,7 @@ func (s *Server) registerFiles(f *files.Manager) {
 			}
 			mode = os.FileMode(v)
 		}
-		out, err := f.Write(ctx, in.Host, in.Path, []byte(in.Content), mode)
+		out, err := f.Write(ctx, in.Host, target, []byte(in.Content), mode)
 		if err != nil {
 			return errorResult(err.Error()), out, nil
 		}
@@ -95,7 +99,11 @@ func (s *Server) registerFiles(f *files.Manager) {
 		if _, err := AuthorizedHost(ctx, in.Host); err != nil {
 			return errorResult(err.Error()), files.EditResult{}, nil
 		}
-		out, err := f.Edit(ctx, in.Host, in.Path, in.Edits, in.ExpectedSHA256)
+		target, denied := s.writeTarget(ctx, in.Host, in.Path)
+		if denied != nil {
+			return denied, files.EditResult{}, nil
+		}
+		out, err := f.Edit(ctx, in.Host, target, in.Edits, in.ExpectedSHA256)
 		if err != nil {
 			return errorResult(err.Error()), out, nil
 		}
@@ -133,7 +141,11 @@ func (s *Server) registerFiles(f *files.Manager) {
 		if _, err := AuthorizedHost(ctx, in.DstHost); err != nil {
 			return errorResult(err.Error()), files.TransferResult{}, nil
 		}
-		out, err := f.Transfer(ctx, in.SrcHost, in.SrcPath, in.DstHost, in.DstPath)
+		target, denied := s.writeTarget(ctx, in.DstHost, in.DstPath)
+		if denied != nil {
+			return denied, files.TransferResult{}, nil
+		}
+		out, err := f.Transfer(ctx, in.SrcHost, in.SrcPath, in.DstHost, target)
 		if err != nil {
 			return errorResult(err.Error()), out, nil
 		}

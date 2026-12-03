@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# OneSSH 的 Oryn orb 环境初始化：Go 依赖、搜索 helper 资产、前端依赖与 Playwright 浏览器。
+# 依据 .github/workflows/ci.yml 的 backend / frontend 两个 job；e2e 依赖 Docker，orb 内不可用。
+# 要求：非交互、幂等，第二次运行应只做校验。
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+step() {
+  printf '\n==> [%3ds] %s\n' "$SECONDS" "$*"
+}
+
+# 版本比较：$1 >= $2 时返回 0
+version_ge() {
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+}
+
+step "检查工具链（go.mod 要求 Go >= 1.26，README 要求 Node.js >= 22）"
+missing=()
+command -v go >/dev/null 2>&1 || missing+=(go)
+command -v node >/dev/null 2>&1 || missing+=(nodejs)
+command -v npm >/dev/null 2>&1 || missing+=(npm)
+if [ "${#missing[@]}" -gt 0 ]; then
+  sudo pacman -Syu --needed --noconfirm "${missing[@]}"
+fi
+go_min="$(awk '$1 == "go" { print $2; exit }' go.mod)"
+go_have="$(go env GOVERSION | sed -E 's/^go//; s/-.*$//')"
+version_ge "$go_have" "$go_min" || { echo "Go $go_have 低于 go.mod 要求的 $go_min" >&2; exit 1; }
+node_have="$(node --version | sed 's/^v//')"
+version_ge "$node_have" "22" || { echo "Node.js $node_have 低于要求的 22" >&2; exit 1; }
+echo "Go $go_have（要求 >= $go_min），Node.js $node_have，npm $(npm --version)"
+
+step "下载 Go 模块（go.sum 锁定）"
+go mod download
+
+step "生成搜索 helper 资产（go test 与构建都依赖 internal/searchx/helper/assets/*.gz）"
+CGO_ENABLED=0 go run ./internal/searchx/helper/genassets
+
+step "安装前端依赖（web/package-lock.json）"
+lock_sum="$(sha256sum web/package-lock.json | cut -d' ' -f1)"
+stamp="web/node_modules/.oryn-package-lock.sha256"
+if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$lock_sum" ]; then
+  echo "锁文件未变化，跳过 npm ci"
+else
+  (cd web && npm ci --no-audit --no-fund)
+  printf '%s\n' "$lock_sum" > "$stamp"
+fi
+
+step "安装 Playwright 无头 Chromium（WebUI 回归测试用；系统库由 Arch 镜像提供，不走 --with-deps 的 apt 路径）"
+(cd web && npx --no-install playwright install --only-shell chromium)
+
+step "完成，用时 ${SECONDS}s"

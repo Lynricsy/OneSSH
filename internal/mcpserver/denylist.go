@@ -67,12 +67,12 @@ func (s *Server) installTokenDenylist() {
 			switch method {
 			case "initialize":
 				if initResult, ok := result.(*mcp.InitializeResult); ok && initResult != nil {
-					initResult.Instructions = serverInstructions(disabled, commandPolicy)
+					initResult.Instructions = serverInstructions(disabled, commandPolicy, s.pathPolicy.Active())
 				}
 			case "server/discover":
 				// SEP-2575：现代客户端用 discover 代替 initialize 拿 instructions。
 				if discovered, ok := result.(*mcp.DiscoverResult); ok && discovered != nil {
-					discovered.Instructions = serverInstructions(disabled, commandPolicy)
+					discovered.Instructions = serverInstructions(disabled, commandPolicy, s.pathPolicy.Active())
 				}
 			case "tools/list":
 				if listed, ok := result.(*mcp.ListToolsResult); ok && listed != nil {

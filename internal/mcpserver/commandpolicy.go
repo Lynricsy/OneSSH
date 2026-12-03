@@ -92,14 +92,19 @@ type denial struct {
 	reason string
 }
 
-// deny 返回策略拒绝的工具结果，并把原因记到审计包装器那里。
+// deny 返回命令策略拒绝的工具结果，并把原因记到审计包装器那里。
+func deny(ctx context.Context, reason string) *mcp.CallToolResult {
+	return policyDenied(ctx, "命令策略", reason)
+}
+
+// policyDenied 是各类网关策略拒绝的共同出口：kind 进入给模型看的文案，reason 进入审计。
 //
 // 文案里必须写明「不是连接失败」：模型看到工具报错的第一反应是重试，而策略拒绝
-// 原样重试永远不会成功，只会把同一段危险命令多发几遍。
-func deny(ctx context.Context, reason string) *mcp.CallToolResult {
+// 原样重试永远不会成功，只会把同一段危险调用多发几遍。
+func policyDenied(ctx context.Context, kind, reason string) *mcp.CallToolResult {
 	if d, ok := ctx.Value(denialKey{}).(*denial); ok && d.reason == "" {
 		d.reason = reason
 	}
-	return errorResult("网关命令策略拒绝了本次调用：" + reason +
+	return errorResult("网关" + kind + "拒绝了本次调用：" + reason +
 		"。这是策略拦截，不是主机连不上；原样重试不会成功，请按上面给出的原因调整调用方式，或由管理员调整策略。")
 }

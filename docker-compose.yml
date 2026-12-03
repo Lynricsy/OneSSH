@@ -16,6 +16,11 @@ services:
       #   rm\s+-rf\s+/(?:\s|$)
       # ONESSH_COMMAND_ALLOW: ""
       # ONESSH_COMMAND_ENV_KEYS: ""
+      # 可选：文件写入路径策略（护栏，不是沙箱），默认 off；deny 档未配置规则时使用内置列表，见 README「路径策略」
+      # ONESSH_PATH_POLICY: deny
+      # ONESSH_PATH_DENY: |
+      #   /etc/sudoers.d/
+      #   ~/.ssh/authorized_keys
     volumes:
       - onessh-data:/data
     restart: unless-stopped
