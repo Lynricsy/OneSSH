@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,8 +13,12 @@ import (
 
 // newLocalSFTP 用 pkg/sftp 自带服务端把本地目录暴露成一个 SFTP 远端。
 // 这个服务端的 REALPATH 只做字面 Clean，恰好用来证明解析不依赖 REALPATH。
+// 它把协议路径直接映射到本机文件系统，只有本机是 POSIX 时才能模拟 OneSSH 的 POSIX 远端。
 func newLocalSFTP(t *testing.T, workDir string) *sftp.Client {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("本地 SFTP 服务端在 Windows 上按盘符路径解析，无法模拟 POSIX 远端")
+	}
 	clientR, serverW := io.Pipe()
 	serverR, clientW := io.Pipe()
 	server, err := sftp.NewServer(struct {
