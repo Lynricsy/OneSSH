@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,9 +24,12 @@ import (
 )
 
 // startSFTPServer 起一个只提供 sftp 子系统的进程内 SSH 服务，文件操作落在本机真实目录上，
-// 符号链接因此是真的符号链接。
+// 符号链接因此是真的符号链接。协议路径直接映射到本机文件系统，只有本机是 POSIX 时才能模拟 POSIX 远端。
 func startSFTPServer(t *testing.T, workDir string) int {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("本地 SFTP 服务端在 Windows 上按盘符路径解析，无法模拟 POSIX 远端")
+	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
