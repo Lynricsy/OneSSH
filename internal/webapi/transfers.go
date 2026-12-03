@@ -19,6 +19,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"onessh/internal/execx"
+	"onessh/internal/files"
 )
 
 // 文件复制 / 移动任务：同一台主机内用 cp -a / rename，跨主机由网关经两条 SFTP 连接流式中转，
@@ -241,16 +242,23 @@ func (a *API) runTransfer(ctx context.Context, job *Transfer) {
 			x.Status, x.FinishedAt, x.Current = status, time.Now().Unix(), ""
 		})
 	}
+	// 连接或准备目标目录时被取消，报错只是取消的副作用，终态应为 cancelled
+	abort := func(msg string) {
+		if ctx.Err() != nil {
+			finish("cancelled")
+			return
+		}
+		job.fail(msg)
+		finish("failed")
+	}
 	src, err := a.Files.Clients.Get(ctx, job.SrcHost)
 	if err != nil {
-		job.fail("连接源主机失败：" + err.Error())
-		finish("failed")
+		abort("连接源主机失败：" + err.Error())
 		return
 	}
 	dst, err := a.Files.Clients.Get(ctx, job.DstHost)
 	if err != nil {
-		job.fail("连接目标主机失败：" + err.Error())
-		finish("failed")
+		abort("连接目标主机失败：" + err.Error())
 		return
 	}
 	dstDir, err := remoteAbs(dst, job.DstDir)
@@ -258,8 +266,7 @@ func (a *API) runTransfer(ctx context.Context, job *Transfer) {
 		err = dst.MkdirAll(dstDir)
 	}
 	if err != nil {
-		job.fail("目标目录不可用：" + err.Error())
-		finish("failed")
+		abort("目标目录不可用：" + err.Error())
 		return
 	}
 	same := job.SrcHostID == job.DstHostID
@@ -308,33 +315,9 @@ func (a *API) runTransfer(ctx context.Context, job *Transfer) {
 			finish("cancelled")
 			return
 		}
-		name := it.name
-		target := path.Join(dstDir, name)
-		if same && target == it.src {
-			if job.Op == "move" {
-				job.set(func(x *Transfer) { x.Skipped++ })
-				continue
-			}
-			// 原地复制：自动生成副本名
-			name = freeName(dst, dstDir, name)
-			target = path.Join(dstDir, name)
-		} else if _, err := dst.Lstat(target); err == nil {
-			switch job.Conflict {
-			case "skip":
-				job.set(func(x *Transfer) { x.Skipped++ })
-				continue
-			case "error":
-				job.fail(name + "：目标已存在")
-				continue
-			case "rename":
-				name = freeName(dst, dstDir, name)
-				target = path.Join(dstDir, name)
-			case "overwrite":
-				if err := a.removePath(ctx, job.DstHost, dst, target); err != nil {
-					job.fail(name + "：无法覆盖已有项目：" + err.Error())
-					continue
-				}
-			}
+		name, target, ok := a.transferTarget(ctx, job, dst, dstDir, it.src, it.name, same)
+		if !ok {
+			continue
 		}
 		job.set(func(x *Transfer) { x.Current = it.src })
 
@@ -395,6 +378,46 @@ func (a *API) runTransfer(ctx context.Context, job *Transfer) {
 }
 
 type sizeInfo struct{ bytes, files int64 }
+
+// transferTarget 按冲突策略决定 src 在 dstDir 里的落点，ok=false 表示这一项已跳过或已记为失败。
+// 同主机时目标等于源、或目标是源的祖先（如 /a/x 已存在时把 /a/x/x 复制到 /a）都算自指：
+// 覆盖要先删目标，也就把源一起删了，所以自指的复制一律另起副本名，自指的移动不允许覆盖。
+func (a *API) transferTarget(ctx context.Context, job *Transfer, dst *sftp.Client, dstDir, src, name string, same bool) (string, string, bool) {
+	target := path.Join(dstDir, name)
+	self := same && (target == src || strings.HasPrefix(src, target+"/"))
+	switch {
+	case self && job.Op == "move" && target == src:
+		job.set(func(x *Transfer) { x.Skipped++ })
+		return "", "", false
+	case self && job.Op == "copy":
+		name = freeName(dst, dstDir, name)
+		return name, path.Join(dstDir, name), true
+	}
+	if _, err := dst.Lstat(target); err != nil {
+		return name, target, true
+	}
+	switch job.Conflict {
+	case "skip":
+		job.set(func(x *Transfer) { x.Skipped++ })
+		return "", "", false
+	case "error":
+		job.fail(name + "：目标已存在")
+		return "", "", false
+	case "rename":
+		name = freeName(dst, dstDir, name)
+		target = path.Join(dstDir, name)
+	case "overwrite":
+		if self {
+			job.fail(name + "：目标包含源，不能覆盖")
+			return "", "", false
+		}
+		if err := a.removePath(ctx, job.DstHost, dst, target); err != nil {
+			job.fail(name + "：无法覆盖已有项目：" + err.Error())
+			return "", "", false
+		}
+	}
+	return name, target, true
+}
 
 func (a *API) treeSize(c *sftp.Client, root string) sizeInfo {
 	var s sizeInfo
@@ -471,12 +494,8 @@ func (a *API) copyFile(ctx context.Context, job *Transfer, src, dst *sftp.Client
 		return errors.Join(copyErr, closeErr)
 	}
 	_ = dst.Chmod(tmp, info.Mode().Perm())
-	if err := posixRename(dst, tmp, to); err != nil {
-		_ = dst.Remove(to)
-		if err = dst.Rename(tmp, to); err != nil {
-			_ = dst.Remove(tmp)
-			return err
-		}
+	if _, err := files.ReplaceFile(dst, tmp, to); err != nil {
+		return err
 	}
 	_ = dst.Chtimes(to, info.ModTime(), info.ModTime())
 	job.set(func(x *Transfer) { x.DoneFiles++ })

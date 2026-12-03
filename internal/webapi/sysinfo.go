@@ -360,12 +360,16 @@ func (a *API) hostSysinfo(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, 200, info)
 }
 
+// capWriter 只保留前 max 字节。带锁：超时后会话可能还在往里写，读取方要拿锁取快照。
 type capWriter struct {
+	mu  sync.Mutex
 	buf bytes.Buffer
 	max int
 }
 
 func (c *capWriter) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if room := c.max - c.buf.Len(); room > 0 {
 		if len(p) > room {
 			c.buf.Write(p[:room])
@@ -374,6 +378,12 @@ func (c *capWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+func (c *capWriter) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.String()
 }
 
 // collectSysinfo 用独立的 SSH 会话拿到脚本的完整输出。不能走通用命令执行器：它只保留
@@ -401,10 +411,16 @@ func (a *API) collectSysinfo(ctx context.Context, host string) (string, error) {
 	select {
 	case err = <-done:
 	case <-ctx.Done():
+		// 先关会话促使 Run 返回，再等它的 goroutine 收尾后读输出；对端失联时 Close 未必
+		// 能立刻让 Run 返回，最多再等几秒，此时靠 capWriter 的锁保证读到的是一致的快照。
 		_ = session.Close()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 		err = fmt.Errorf("采集超时：%w", ctx.Err())
 	}
-	return out.buf.String(), err
+	return out.String(), err
 }
 
 // SystemInfo 描述网关自身，设置页「关于」使用。
@@ -427,7 +443,7 @@ type SystemInfo struct {
 func (a *API) systemInfo(w http.ResponseWriter, r *http.Request) {
 	info := a.System
 	info.GoVersion, info.Platform, info.PID = runtime.Version(), runtime.GOOS+"/"+runtime.GOARCH, os.Getpid()
-	info.GeoIP = !strings.EqualFold(strings.TrimSpace(os.Getenv("ONESSH_GEOIP")), "off")
+	info.GeoIP = geoIPEnabled()
 	if info.DataDir != "" {
 		for _, name := range []string{"onessh.db", "onessh.db-wal"} {
 			if st, err := os.Stat(filepath.Join(info.DataDir, name)); err == nil {

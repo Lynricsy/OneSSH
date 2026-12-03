@@ -135,6 +135,42 @@ func (m *Manager) Read(ctx context.Context, host, file string, offset, limit int
 	return ReadResult{Content: b.String(), SHA256: hex.EncodeToString(sum[:]), Bytes: int64(len(data)), TotalLines: total}, nil
 }
 func randomSuffix() string { var b [6]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+
+// Renamer 是 ReplaceFile 用到的最小 SFTP 操作集，*sftp.Client 满足它；测试里可以包一层模拟各种服务端。
+type Renamer interface {
+	PosixRename(oldname, newname string) error
+	Rename(oldname, newname string) error
+	Remove(path string) error
+}
+
+// ReplaceFile 用临时文件 tmp 替换 dst。优先 posix-rename 原子覆盖；目标不存在时普通 rename 即可。
+// 服务端不支持覆盖式 rename 时，先把原文件改名为同目录备份，再把 tmp 改名过去：成功后删备份，
+// 失败则把备份改回原名，原文件在任何一步失败后都可恢复。fallback 为 true 表示走了这条非原子回退。
+// 无论成败 tmp 都不会残留（回滚也失败时原内容留在备份里，错误信息会给出备份路径）。
+func ReplaceFile(c Renamer, tmp, dst string) (fallback bool, err error) {
+	if c.PosixRename(tmp, dst) == nil {
+		return false, nil
+	}
+	renameErr := c.Rename(tmp, dst)
+	if renameErr == nil {
+		return false, nil
+	}
+	bak := path.Join(path.Dir(dst), "."+path.Base(dst)+".onessh-bak-"+randomSuffix())
+	if err := c.Rename(dst, bak); err != nil {
+		// 原文件挪不开（多半不存在或没有权限），说明失败与覆盖无关，报告最初的错误
+		_ = c.Remove(tmp)
+		return false, renameErr
+	}
+	if err := c.Rename(tmp, dst); err != nil {
+		_ = c.Remove(tmp)
+		if rbErr := c.Rename(bak, dst); rbErr != nil {
+			return true, fmt.Errorf("替换 %s 失败：%w；恢复原文件也失败（%v），原内容保留在 %s", dst, err, rbErr, bak)
+		}
+		return true, err
+	}
+	_ = c.Remove(bak)
+	return true, nil
+}
 func (m *Manager) Write(ctx context.Context, host, file string, data []byte, mode os.FileMode) (WriteResult, error) {
 	c, err := m.Clients.Get(ctx, host)
 	if err != nil {
@@ -166,14 +202,9 @@ func (m *Manager) Write(ctx context.Context, host, file string, data []byte, mod
 		c.Remove(tmp)
 		return WriteResult{}, err
 	}
-	nonAtomic := false
-	if err = c.Rename(tmp, file); err != nil {
-		nonAtomic = true
-		_ = c.Remove(file)
-		if err = c.Rename(tmp, file); err != nil {
-			c.Remove(tmp)
-			return WriteResult{}, err
-		}
+	nonAtomic, err := ReplaceFile(c, tmp, file)
+	if err != nil {
+		return WriteResult{}, err
 	}
 	sum := sha256.Sum256(data)
 	out := WriteResult{SHA256: hex.EncodeToString(sum[:]), Bytes: n, NonAtomic: nonAtomic}
@@ -281,12 +312,8 @@ func (m *Manager) Transfer(ctx context.Context, srcHost, srcPath, dstHost, dstPa
 		}
 		return TransferResult{}, closeErr
 	}
-	if err = dst.Rename(tmp, dstPath); err != nil {
-		_ = dst.Remove(dstPath)
-		if err = dst.Rename(tmp, dstPath); err != nil {
-			dst.Remove(tmp)
-			return TransferResult{}, err
-		}
+	if _, err = ReplaceFile(dst, tmp, dstPath); err != nil {
+		return TransferResult{}, err
 	}
 	sourceHash := hex.EncodeToString(hash.Sum(nil))
 	result := TransferResult{Bytes: n, SourceSHA256: sourceHash}

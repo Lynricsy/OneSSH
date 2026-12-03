@@ -60,9 +60,12 @@ func (a *API) terminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session.Stderr = session.Stdout
-	// ?cwd= 让「在此处打开终端」直接落在目标目录；目录不存在时 cd 失败也照样进入 shell
+	// ?cwd= 让「在此处打开终端」直接落在目标目录；目录不存在时 cd 失败也照样进入 shell。
+	// 脚本显式交给 /bin/sh 执行：登录 shell 是 fish、csh 之类的非 POSIX shell 时也能解析，
+	// 最后再 exec 回用户自己的登录 shell。
 	if cwd := strings.TrimSpace(r.URL.Query().Get("cwd")); cwd != "" {
-		err = session.Start("cd -- " + execx.SHQ(cwd) + " 2>/dev/null; exec \"${SHELL:-/bin/sh}\" -l")
+		script := "cd -- " + execx.SHQ(cwd) + " 2>/dev/null; exec \"${SHELL:-/bin/sh}\" -l"
+		err = session.Start("/bin/sh -c " + execx.SHQ(script))
 	} else {
 		err = session.Shell()
 	}

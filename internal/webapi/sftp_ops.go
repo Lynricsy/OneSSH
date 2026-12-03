@@ -17,11 +17,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/pkg/sftp"
 	"onessh/internal/execx"
+	"onessh/internal/files"
 )
 
 // 文件管理器接口（WebUI 专用）：列目录、新建、重命名、删除、权限、读写、下载 / 打包、上传。
@@ -558,6 +560,7 @@ func (a *API) sftpRead(w http.ResponseWriter, r *http.Request) {
 }
 
 // atomicWrite 先写同目录临时文件再改名覆盖，避免读到写了一半的文件。
+// 服务端不支持覆盖式改名时由 files.ReplaceFile 走「备份 → 替换 → 删备份」，失败可回滚到原文件。
 func atomicWrite(c *sftp.Client, p string, src io.Reader, mode os.FileMode) (int64, error) {
 	tmp := path.Join(path.Dir(p), "."+path.Base(p)+".onessh-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	f, err := c.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
@@ -570,20 +573,54 @@ func atomicWrite(c *sftp.Client, p string, src io.Reader, mode os.FileMode) (int
 		_ = c.Remove(tmp)
 		return n, errors.Join(copyErr, closeErr)
 	}
-	_ = c.Chmod(tmp, mode)
-	if err := posixRename(c, tmp, p); err != nil {
-		// 不支持覆盖式改名的服务端：先删旧文件再改名
-		_ = c.Remove(p)
-		if err = c.Rename(tmp, p); err != nil {
-			_ = c.Remove(tmp)
-			return n, err
-		}
+	if err := c.Chmod(tmp, mode); err != nil {
+		_ = c.Remove(tmp)
+		return n, err
+	}
+	if _, err := files.ReplaceFile(c, tmp, p); err != nil {
+		return n, err
 	}
 	return n, nil
 }
 
+// pathLocks 按 主机 + 路径 串行化在线编辑的「校验 SHA-256 → 替换」，避免网关内两个并发保存
+// 都通过校验、后写的悄悄盖掉先写的。只能管住经本网关的写入：其他网关进程、远端 Agent 或 shell
+// 仍可能在校验与改名之间改动文件，这个窗口 SFTP 协议本身无法消除。
+type pathLocks struct {
+	mu sync.Mutex
+	m  map[string]*pathLock
+}
+
+type pathLock struct {
+	sync.Mutex
+	refs int
+}
+
+var editLocks = pathLocks{m: map[string]*pathLock{}}
+
+// lock 加锁并返回解锁函数；没人持有的条目随解锁删除，map 不会无限增长。
+func (l *pathLocks) lock(key string) func() {
+	l.mu.Lock()
+	e := l.m[key]
+	if e == nil {
+		e = &pathLock{}
+		l.m[key] = e
+	}
+	e.refs++
+	l.mu.Unlock()
+	e.Lock()
+	return func() {
+		e.Unlock()
+		l.mu.Lock()
+		if e.refs--; e.refs == 0 {
+			delete(l.m, key)
+		}
+		l.mu.Unlock()
+	}
+}
+
 func (a *API) sftpWrite(w http.ResponseWriter, r *http.Request) {
-	_, c, err := a.sftpFor(r)
+	host, c, err := a.sftpFor(r)
 	if err != nil {
 		failStatus(w, err)
 		return
@@ -597,11 +634,17 @@ func (a *API) sftpWrite(w http.ResponseWriter, r *http.Request) {
 		failStatus(w, err)
 		return
 	}
+	// 与 sftpRead 的上限一致，否则保存出的文件编辑器再也打不开
+	if len(in.Content) > editLimit {
+		apiError(w, 413, fmt.Errorf("内容 %.1f MiB，超过在线编辑上限 %d MiB", float64(len(in.Content))/(1<<20), editLimit>>20))
+		return
+	}
 	p, err := remoteAbs(c, in.Path)
 	if err != nil {
 		failStatus(w, err)
 		return
 	}
+	defer editLocks.lock(host + "\x00" + p)()
 	mode := os.FileMode(0o644)
 	if info, err := c.Stat(p); err == nil {
 		if info.IsDir() {
@@ -627,6 +670,14 @@ func (a *API) sftpWrite(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	} else if in.ExpectedSHA256 != "" {
+		// 带着期望 hash 说明是编辑已有文件：文件没了就是被别人删除或移走，不能当作新建悄悄写回去
+		if errors.Is(err, os.ErrNotExist) {
+			jsonOut(w, 409, map[string]string{"error": "文件在你打开之后已被删除或移走，请确认后再保存", "current_sha256": ""})
+			return
+		}
+		failStatus(w, err)
+		return
 	}
 	data := []byte(in.Content)
 	if _, err := atomicWrite(c, p, bytes.NewReader(data), mode); err != nil {
@@ -906,7 +957,20 @@ func (a *API) sftpExtract(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(lower, ".zip"):
 		cmd = "command -v unzip >/dev/null || { echo '目标主机没有安装 unzip' >&2; exit 127; }; unzip -oq " + q + " -d " + d
 	case strings.HasSuffix(lower, ".gz"):
-		cmd = "gunzip -kf " + q
+		// 解压到 dest 下同名去掉 .gz 的文件；目标已存在按冲突处理，不静默覆盖（与压缩、新建一致）
+		name := path.Base(p)
+		name = name[:len(name)-len(".gz")]
+		if err := validName(name); err != nil {
+			failStatus(w, err)
+			return
+		}
+		out := path.Join(dest, name)
+		if _, err := c.Lstat(out); err == nil {
+			apiError(w, 409, fmt.Errorf("%s 已存在", name))
+			return
+		}
+		tmp := execx.SHQ(path.Join(dest, "."+name+".onessh-"+strconv.FormatInt(time.Now().UnixNano(), 36)))
+		cmd = "{ gzip -dc -- " + q + " > " + tmp + " && mv -- " + tmp + " " + execx.SHQ(out) + "; } || { rm -f -- " + tmp + "; exit 1; }"
 	case strings.HasSuffix(lower, ".7z"):
 		cmd = "command -v 7z >/dev/null || { echo '目标主机没有安装 7z' >&2; exit 127; }; 7z x -y -o" + d + " " + q
 	default:
