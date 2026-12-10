@@ -169,7 +169,7 @@ func TestOAuthCommandPolicyPreservedAcrossRefresh(t *testing.T) {
 
 	if _, err = st.RotateOAuthRefreshToken(ctx, OAuthRefreshTokenRotation{
 		TokenHash: "refresh-0", ClientID: client.ClientID, Resource: resource,
-		AccessTokenName: "access-1", AccessTokenHash: "access-1", RefreshTokenHash: "refresh-1",
+		AccessTokenHash: "access-1", RefreshTokenHash: "refresh-1",
 		Now: now + 1, AccessExpiresAt: expiresAt, RefreshExpiresAt: expiresAt,
 	}); err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestOAuthCommandPolicyPreservedAcrossRefresh(t *testing.T) {
 	}
 	if _, err = st.RotateOAuthRefreshToken(ctx, OAuthRefreshTokenRotation{
 		TokenHash: "refresh-1", ClientID: client.ClientID, Resource: resource,
-		AccessTokenName: "access-2", AccessTokenHash: "access-2", RefreshTokenHash: "refresh-2",
+		AccessTokenHash: "access-2", RefreshTokenHash: "refresh-2",
 		Now: now + 2, AccessExpiresAt: expiresAt, RefreshExpiresAt: expiresAt,
 	}); err != nil {
 		t.Fatal(err)

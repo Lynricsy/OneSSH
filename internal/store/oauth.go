@@ -69,11 +69,13 @@ type OAuthRefreshToken struct {
 	RevokedAt     sql.NullInt64
 }
 
+// OAuthRefreshTokenRotation 描述一次刷新令牌轮换。
+// 轮换不新建访问令牌行：同一授权始终复用签发时那一行，只替换哈希与过期时间，
+// 令牌 ID 因而在整个授权期内保持不变，按令牌归属的会话、后台任务与命令记录不会因刷新而失联。
 type OAuthRefreshTokenRotation struct {
 	TokenHash        string
 	ClientID         string
 	Resource         string
-	AccessTokenName  string
 	AccessTokenHash  string
 	RefreshTokenHash string
 	Now              int64
@@ -304,26 +306,21 @@ func (s *Store) RotateOAuthRefreshToken(ctx context.Context, in OAuthRefreshToke
 	if used != 1 {
 		return OAuthRefreshToken{}, ErrOAuthRefreshReuse
 	}
-	accessToken, err := createTokenTx(ctx, tx, TokenCreate{
-		Name:          in.AccessTokenName,
-		Hash:          in.AccessTokenHash,
-		AllHosts:      token.AllHosts,
-		ManageHosts:   token.ManageHosts,
-		DisabledTools: token.DisabledTools,
-		CommandPolicy: token.CommandPolicy,
-		HostIDs:       token.HostIDs,
-		Source:        "oauth",
-		ExpiresAt:     in.AccessExpiresAt,
-		Resource:      token.Resource,
-		ClientID:      token.ClientID,
-	}, in.Now)
+	// 原地续期授权对应的访问令牌行：旧访问令牌随之失效，令牌 ID 不变。
+	renewed, err := tx.ExecContext(ctx, `UPDATE tokens SET token_hash=?,expires_at=? WHERE id=? AND source='oauth'`, in.AccessTokenHash, in.AccessExpiresAt, token.AccessTokenID)
 	if err != nil {
 		return OAuthRefreshToken{}, err
+	}
+	if n, err := renewed.RowsAffected(); err != nil {
+		return OAuthRefreshToken{}, err
+	} else if n != 1 {
+		// 访问令牌行已不存在，授权无法继续，要求客户端重新授权。
+		return OAuthRefreshToken{}, sql.ErrNoRows
 	}
 	if err = insertOAuthRefreshTokenTx(ctx, tx, OAuthRefreshToken{
 		TokenHash:     in.RefreshTokenHash,
 		GrantID:       token.GrantID,
-		AccessTokenID: accessToken.ID,
+		AccessTokenID: token.AccessTokenID,
 		ClientID:      token.ClientID,
 		Resource:      token.Resource,
 		Scope:         token.Scope,
@@ -369,6 +366,40 @@ func revokeOAuthGrantTx(ctx context.Context, tx *sql.Tx, grantID string, now int
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE oauth_refresh_tokens SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL`, now, grantID)
 	return err
+}
+
+// PruneExpiredOAuth 删除已经失效的 OAuth 记录：
+//   - 已过期、且没有任何可用刷新令牌指向的 OAuth 访问令牌行，连同其主机授权与会话状态；
+//   - 已过期的刷新令牌与授权码。校验时它们先按过期判无效，不再承担重放检测，留着只会占空间。
+//
+// 访问令牌暂时过期但刷新令牌仍可用的授权会保留：客户端下次刷新时原地续期同一行。
+func (s *Store) PruneExpiredOAuth(ctx context.Context, now int64) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	const deadTokens = `SELECT id FROM tokens WHERE source='oauth' AND expires_at<=? AND NOT EXISTS (
+		SELECT 1 FROM oauth_refresh_tokens r
+		WHERE r.access_token_id=tokens.id AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at>?)`
+	for _, query := range []string{
+		`DELETE FROM token_hosts WHERE token_id IN (` + deadTokens + `)`,
+		`DELETE FROM sessions WHERE token_id IN (` + deadTokens + `)`,
+		`DELETE FROM tokens WHERE id IN (` + deadTokens + `)`,
+	} {
+		if _, err = tx.ExecContext(ctx, query, now, now); err != nil {
+			return err
+		}
+	}
+	for _, query := range []string{
+		`DELETE FROM oauth_refresh_tokens WHERE expires_at<=?`,
+		`DELETE FROM oauth_authorization_codes WHERE expires_at<=?`,
+	} {
+		if _, err = tx.ExecContext(ctx, query, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ValidateHostIDs(ctx context.Context, hostIDs []int64) ([]int64, error) {
