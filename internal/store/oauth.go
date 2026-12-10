@@ -379,9 +379,11 @@ func (s *Store) PruneExpiredOAuth(ctx context.Context, now int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	const deadTokens = `SELECT id FROM tokens WHERE source='oauth' AND expires_at<=? AND NOT EXISTS (
-		SELECT 1 FROM oauth_refresh_tokens r
-		WHERE r.access_token_id=tokens.id AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at>?)`
+	// 非关联子查询：SQLite 每条语句只把可用授权的 access_token_id 物化一次，
+	// 不会对每个过期令牌重扫一遍没有索引的刷新令牌历史。access_token_id 为 NOT NULL，NOT IN 没有 NULL 陷阱。
+	const deadTokens = `SELECT id FROM tokens WHERE source='oauth' AND expires_at<=? AND id NOT IN (
+		SELECT access_token_id FROM oauth_refresh_tokens
+		WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>?)`
 	for _, query := range []string{
 		`DELETE FROM token_hosts WHERE token_id IN (` + deadTokens + `)`,
 		`DELETE FROM sessions WHERE token_id IN (` + deadTokens + `)`,
