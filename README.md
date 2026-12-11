@@ -96,6 +96,22 @@ docker compose down      # 保留数据卷
 docker compose down -v   # 连数据一起删除
 ```
 
+### 升级
+
+控制台左上角版本号旁出现「可更新」提示时，按部署方式升级（数据目录在新版本启动时自动迁移）：
+
+- **Docker Compose**：默认的 `docker-compose.yml` 使用 `latest` 标签。只 `pull` 不会替换正在运行的容器，要再 `up -d` 用新镜像重建：
+
+  ```sh
+  docker compose pull
+  docker compose up -d
+  ```
+
+  如果把 `image` 固定成了具体版本标签，先改成新标签再执行。
+- **二进制**：从 [Releases](https://github.com/Lynricsy/OneSSH/releases) 下载对应平台的压缩包，用 `checksums.txt` 校验后替换旧二进制并重启服务。
+
+更新提示由浏览器直接查询 GitHub 最新发布，每 12 小时一次，网关服务器不发起对外请求；可在「系统设置 → 偏好」关闭。
+
 ## 架构
 
 ```mermaid
@@ -502,12 +518,7 @@ ONESSH_URL=http://localhost:8866/mcp \
 
 只有 `v*` 标签的 push 会进入正式发布链路，普通分支 push 只运行检查，不写入任何镜像仓库。发布先独立构建并校验八个平台压缩包与 `checksums.txt`，随后把完整资产上传到隐藏的 GitHub Draft Release；草稿准备成功后，一次构建同时把 `linux/amd64`、`linux/arm64` 镜像推送到 GHCR 与 Docker Hub（两边摘要一致），再分别附加 provenance，最后公开对应的 GitHub Release。两个 Windows 压缩包由对应架构的 Windows runner 原生构建，其余六个平台压缩包由 Linux runner 交叉构建。
 
-整条链路没有事务，可能出现部分发布：两个镜像仓库的推送互相独立，可能一边的标签（含 `latest`）已经更新、另一边失败；provenance 在镜像推送之后才附加，它失败时两边镜像都已公开；最后公开 Release 失败时，镜像已更新而 Release 仍是草稿。任何一步失败都不会回滚已公开的镜像，排除原因后重跑整个工作流即可补齐——构建产物按标签重新推送，草稿资产以 `--clobber` 覆盖上传。默认的 `docker-compose.yml` 使用 `latest` 标签；更新部署时先拉取新镜像再重建容器：
-
-```sh
-docker compose pull
-docker compose up -d
-```
+整条链路没有事务，可能出现部分发布：两个镜像仓库的推送互相独立，可能一边的标签（含 `latest`）已经更新、另一边失败；provenance 在镜像推送之后才附加，它失败时两边镜像都已公开；最后公开 Release 失败时，镜像已更新而 Release 仍是草稿。任何一步失败都不会回滚已公开的镜像，排除原因后重跑整个工作流即可补齐——构建产物按标签重新推送，草稿资产以 `--clobber` 覆盖上传。更新已有部署见[升级](#升级)。
 
 也可以直接拉取镜像，GHCR 与 Docker Hub 任选其一：
 

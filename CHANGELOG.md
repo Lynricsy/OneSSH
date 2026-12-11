@@ -6,6 +6,7 @@
 
 ### 新增
 
+- 侧边栏 Logo 旁显示当前版本；有更新的正式发布时提示「可更新」，「系统设置 → 关于」给出发布说明与升级方法的链接。检查由浏览器直接查询 GitHub 最新发布，结果缓存 12 小时，网关服务器不发起对外请求，`dev` 等非发布构建不检查，可在「偏好」中关闭；README 新增「升级」一节（[#43](https://github.com/Lynricsy/OneSSH/issues/43)）。
 - 令牌页顶部新增「接入 MCP 客户端」：显示本实例的 MCP 地址（优先取 `ONESSH_PUBLIC_URL`，未设置时用当前访问地址），并给出通用 JSON、Claude Code、Codex 的 OAuth 接入写法；创建令牌后的弹窗附带已填好令牌的同款配置。`GET /api/v1/system` 新增 `public_url` 字段。非 HTTPS 部署下复制按钮回退到 `execCommand`（[#43](https://github.com/Lynricsy/OneSSH/issues/43)）。
 
 ### 修复

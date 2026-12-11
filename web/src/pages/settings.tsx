@@ -37,6 +37,7 @@ import { cn } from '@/lib/cn'
 import { formatSize } from '@/lib/file-types'
 import { useTheme, type ThemeMode } from '@/lib/theme'
 import { getIdleMinutes, setIdleMinutes } from '@/lib/idle-lock'
+import { setUpdateCheckEnabled, UPGRADE_GUIDE_URL, useUpdateCheckEnabled, useUpdateInfo } from '@/lib/update-check'
 
 type Tab = 'security' | 'sessions' | 'logins' | 'prefs' | 'about'
 const TABS: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
@@ -392,6 +393,7 @@ function PrefsTab() {
   const { mode, setMode } = useTheme()
   const [idle, setIdle] = useState(getIdleMinutes)
   const [remember, setRemember] = useState(() => localStorage.getItem('onessh-login-remember') === '1')
+  const updateCheck = useUpdateCheckEnabled()
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="p-5">
@@ -448,6 +450,16 @@ function PrefsTab() {
         </label>
       </Card>
       <Card className="p-5">
+        <h3 className="text-[14px] font-semibold text-text">更新检查</h3>
+        <label className="mt-3 flex items-center justify-between gap-3 text-[13px] text-text">
+          <span>
+            有新版本时在左上角提示
+            <span className="block text-[12px] text-muted">由浏览器直接查询 GitHub 最新发布（api.github.com），每 12 小时一次，网关服务器不发起对外请求</span>
+          </span>
+          <Switch checked={updateCheck} onCheckedChange={setUpdateCheckEnabled} />
+        </label>
+      </Card>
+      <Card className="p-5">
         <h3 className="text-[14px] font-semibold text-text">本地缓存</h3>
         <p className="mt-1 text-[12.5px] text-muted">文件管理的标签页、收藏目录、终端快捷命令与配色都保存在浏览器里。</p>
         <Button
@@ -466,6 +478,28 @@ function PrefsTab() {
   )
 }
 
+/** 「关于」页的更新状态：有新版本时给出发布说明与升级方法两个出口 */
+function UpdateStatus() {
+  const { enabled, release, latest, available } = useUpdateInfo()
+  const link = 'text-accent hover:underline'
+  if (!release) return <span className="text-muted">开发构建，不检查更新</span>
+  if (!enabled) return <span className="text-muted">已关闭（偏好设置中开启）</span>
+  if (latest.isPending) return <span className="text-muted">检查中…</span>
+  if (latest.isError) return <span className="text-muted">无法访问 GitHub，检查失败</span>
+  if (!available) return <span className="text-success">已是最新（{latest.data.version}）</span>
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="font-medium text-accent">新版本 {available.version} 可用</span>
+      <a href={available.url} target="_blank" rel="noreferrer" className={link}>
+        发布说明
+      </a>
+      <a href={UPGRADE_GUIDE_URL} target="_blank" rel="noreferrer" className={link}>
+        升级方法
+      </a>
+    </span>
+  )
+}
+
 function AboutTab() {
   const sys = useSystemInfo()
   if (sys.isLoading) return <Skeleton className="h-60 rounded-[12px]" />
@@ -473,6 +507,7 @@ function AboutTab() {
   if (!s) return null
   const rows: Array<[string, React.ReactNode]> = [
     ['版本', s.version],
+    ['更新', <UpdateStatus />],
     ['运行时长', ago(s.started_at).replace('前', '')],
     ['启动时间', fmt(s.started_at)],
     ['监听地址', <span className="font-mono">{s.listen}</span>],
