@@ -222,7 +222,26 @@ Authorization: Bearer osh_...
 }
 ```
 
-具体字段名取决于 MCP 客户端。若客户端没有独立的 `headers` 配置，需要通过它的 HTTP transport 注入 `Authorization`。
+具体字段名取决于 MCP 客户端。若客户端没有独立的 `headers` 配置，需要通过它的 HTTP transport 注入 `Authorization`。控制台**令牌**页顶部给出本实例的 MCP 地址与 Claude Code、Codex 等客户端的现成写法。
+
+### 脚本直接调用
+
+`/mcp` 本身就是 HTTP 上的 JSON-RPC：端点无状态，不需要先 `initialize`，脚本或 CI 里用手工令牌即可直接列出与调用工具，权限、命令策略和审计与 Agent 调用完全一致，不另开一套 REST 接口。请求须声明 `Accept: application/json, text/event-stream`，响应以 SSE 的 `data:` 行返回：
+
+```sh
+ONESSH_TOKEN=osh_REPLACE_ME
+mcp() {
+  curl -sS http://localhost:8866/mcp \
+    -H "Authorization: Bearer $ONESSH_TOKEN" \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    -d "$1" | sed -n 's/^data: //p'
+}
+
+mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -r '.result.tools[].name'
+mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hosts_list","arguments":{}}}' | jq '.result.structuredContent'
+mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"exec","arguments":{"host":"web-1","command":"uptime"}}}' | jq '.result.structuredContent'
+```
 
 <details>
 <summary><b>OAuth 端点与生产部署要求</b></summary>
