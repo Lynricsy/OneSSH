@@ -68,10 +68,17 @@ type RuntimeSettings struct {
 	box *cryptox.Box
 	env RuntimeEnv
 
+	// update 串行化整次更新：读快照 → 事务落库 → 发布到内存 → 热应用到监控与记忆引擎。
+	// 两次保存交错时，后者若基于前者提交前的快照回写全部字段，会把刚关闭的自动定位在内存里重新打开，
+	// 而库里仍是关闭；热应用乱序也会让监控间隔与库里不一致。
+	update sync.Mutex
+	// mu 只保护读路径（每个 /geo 请求都要读）与发布这一步，不随事务持有。
 	mu        sync.RWMutex
 	geoIP     bool
 	poll      time.Duration
 	embedding memoryx.EmbeddingConfig
+	// beforeCommit 是测试钩子：在读完快照、开事务之前调用，用来构造并发保存的交错。
+	beforeCommit func()
 }
 
 // LoadRuntimeSettings 建表并合并环境变量与库里保存的值，得到启动时的生效配置。
@@ -214,30 +221,35 @@ type runtimeChanges struct {
 	embedding *memoryx.EmbeddingConfig
 }
 
-// apply 校验并持久化一次更新，成功后才替换内存里的值；返回需要通知监控与记忆引擎的变化。
-func (r *RuntimeSettings) apply(u runtimeUpdate) (runtimeChanges, error) {
+// apply 校验并持久化一次更新，成功后替换内存里的值，并在同一把更新锁内调用 hotApply
+// 把变化通知监控与记忆引擎，最后返回本次更新后的快照。
+func (r *RuntimeSettings) apply(u runtimeUpdate, hotApply func(runtimeChanges)) (runtimeView, error) {
+	r.update.Lock()
+	defer r.update.Unlock()
+
 	var changes runtimeChanges
 	writes := map[string]*string{} // nil 表示删除
 	set := func(k, v string) { writes[k] = &v }
 
+	// 持有 update 时没有别的写者，这里读到的就是最新已发布的值
 	r.mu.RLock()
 	geoIP, poll, embedding := r.geoIP, r.poll, r.embedding
 	r.mu.RUnlock()
 
 	if u.GeoIP != nil {
 		if r.env.GeoIPFromEnv {
-			return changes, locked("自动定位", "ONESSH_GEOIP")
+			return runtimeView{}, locked("自动定位", "ONESSH_GEOIP")
 		}
 		geoIP = *u.GeoIP
 		set(settingGeoIP, map[bool]string{true: "on", false: "off"}[geoIP])
 	}
 	if u.PollInterval != nil {
 		if r.env.PollIntervalFromEnv {
-			return changes, locked("监控轮询间隔", "ONESSH_POLL_INTERVAL")
+			return runtimeView{}, locked("监控轮询间隔", "ONESSH_POLL_INTERVAL")
 		}
 		seconds := *u.PollInterval
 		if seconds != 0 && (seconds < minPollSeconds || seconds > maxPollSeconds) {
-			return changes, invalid(fmt.Sprintf("轮询间隔须为 0（关闭）或 %d–%d 秒", minPollSeconds, maxPollSeconds))
+			return runtimeView{}, invalid(fmt.Sprintf("轮询间隔须为 0（关闭）或 %d–%d 秒", minPollSeconds, maxPollSeconds))
 		}
 		poll = time.Duration(seconds) * time.Second
 		changes.poll = &poll
@@ -245,7 +257,7 @@ func (r *RuntimeSettings) apply(u runtimeUpdate) (runtimeChanges, error) {
 	}
 	if e := u.Embedding; e != nil {
 		if r.env.EmbeddingFromEnv {
-			return changes, locked("embedding 服务", "ONESSH_EMBEDDING_*")
+			return runtimeView{}, locked("embedding 服务", "ONESSH_EMBEDDING_*")
 		}
 		apiURL, model := strings.TrimRight(strings.TrimSpace(e.APIURL), "/"), strings.TrimSpace(e.Model)
 		switch {
@@ -255,10 +267,10 @@ func (r *RuntimeSettings) apply(u runtimeUpdate) (runtimeChanges, error) {
 				writes[k] = nil
 			}
 		case apiURL == "" || model == "":
-			return changes, invalid("embedding 的 API 地址与模型名需要同时填写；都留空表示停用")
+			return runtimeView{}, invalid("embedding 的 API 地址与模型名需要同时填写；都留空表示停用")
 		default:
 			if parsed, err := url.Parse(apiURL); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-				return changes, invalid("embedding API 地址必须是 http(s):// 开头的完整地址，如 https://api.example.com/v1")
+				return runtimeView{}, invalid("embedding API 地址必须是 http(s):// 开头的完整地址，如 https://api.example.com/v1")
 			}
 			embedding.APIURL, embedding.Model = apiURL, model
 			set(settingEmbeddingURL, apiURL)
@@ -270,7 +282,7 @@ func (r *RuntimeSettings) apply(u runtimeUpdate) (runtimeChanges, error) {
 				} else {
 					sealed, err := r.seal(embedding.APIKey)
 					if err != nil {
-						return changes, err
+						return runtimeView{}, err
 					}
 					set(settingEmbeddingKey, sealed)
 				}
@@ -279,9 +291,12 @@ func (r *RuntimeSettings) apply(u runtimeUpdate) (runtimeChanges, error) {
 		changes.embedding = &embedding
 	}
 
+	if r.beforeCommit != nil {
+		r.beforeCommit()
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
-		return changes, err
+		return runtimeView{}, err
 	}
 	defer tx.Rollback()
 	for k, v := range writes {
@@ -291,16 +306,17 @@ func (r *RuntimeSettings) apply(u runtimeUpdate) (runtimeChanges, error) {
 			_, err = tx.Exec(`INSERT INTO runtime_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, *v)
 		}
 		if err != nil {
-			return changes, err
+			return runtimeView{}, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return changes, err
+		return runtimeView{}, err
 	}
 	r.mu.Lock()
 	r.geoIP, r.poll, r.embedding = geoIP, poll, embedding
 	r.mu.Unlock()
-	return changes, nil
+	hotApply(changes)
+	return r.view(), nil
 }
 
 // geoIP 判断是否开启自动定位；未接入运行配置时（如单元测试）按默认关闭处理，不发起任何对外查询。
@@ -322,7 +338,14 @@ func (a *API) runtimeSettings(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, errors.New("请求体不是合法 JSON"))
 		return
 	}
-	changes, err := a.Runtime.apply(u)
+	view, err := a.Runtime.apply(u, func(c runtimeChanges) {
+		if c.poll != nil && a.Monitor != nil {
+			a.Monitor.SetInterval(*c.poll)
+		}
+		if c.embedding != nil && a.Memory != nil {
+			a.Memory.Reconfigure(*c.embedding)
+		}
+	})
 	if err != nil {
 		status := http.StatusInternalServerError
 		if re := (*runtimeError)(nil); errors.As(err, &re) {
@@ -331,11 +354,5 @@ func (a *API) runtimeSettings(w http.ResponseWriter, r *http.Request) {
 		apiError(w, status, err)
 		return
 	}
-	if changes.poll != nil && a.Monitor != nil {
-		a.Monitor.SetInterval(*changes.poll)
-	}
-	if changes.embedding != nil && a.Memory != nil {
-		a.Memory.Reconfigure(*changes.embedding)
-	}
-	jsonOut(w, http.StatusOK, a.Runtime.view())
+	jsonOut(w, http.StatusOK, view)
 }
