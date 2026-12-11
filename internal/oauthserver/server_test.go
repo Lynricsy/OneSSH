@@ -171,6 +171,16 @@ func TestOAuthAuthorizationCodeFlowPreservesPermissionsAndAudience(t *testing.T)
 	if refreshedStored.CommandPolicy.Mode != "deny" || len(refreshedStored.CommandPolicy.Deny) != 1 {
 		t.Fatalf("OAuth 刷新后 command_policy 未保留: %#v", refreshedStored.CommandPolicy)
 	}
+	// 刷新原地续期同一授权的令牌行：ID 不变，旧访问令牌立即失效，令牌页不会每小时多出一条（#42）。
+	if refreshedStored.ID != stored.ID {
+		t.Fatalf("刷新后令牌行 ID 改变: %d -> %d", stored.ID, refreshedStored.ID)
+	}
+	if _, _, err = st.FindTokenForResource(ctx, store.TokenHash(tokenBody.AccessToken), "http://localhost:8866/mcp"); err == nil {
+		t.Fatal("刷新后旧访问令牌仍有效")
+	}
+	if issued := countRows(t, st, `SELECT count(*) FROM tokens WHERE source='oauth'`); issued != 1 {
+		t.Fatalf("刷新后 OAuth 令牌行数 = %d，应为 1", issued)
+	}
 	replayRequest := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(refreshForm.Encode()))
 	replayRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	replayResponse := httptest.NewRecorder()
@@ -285,9 +295,9 @@ func TestOAuthRefreshFailureRollsBackRotation(t *testing.T) {
 			drop:    `DROP TRIGGER fail_oauth_refresh_insert`,
 		},
 		{
-			name:    "访问令牌写入失败",
-			trigger: `CREATE TRIGGER fail_oauth_access_insert BEFORE INSERT ON tokens WHEN NEW.source='oauth' BEGIN SELECT RAISE(FAIL, 'forced access failure'); END`,
-			drop:    `DROP TRIGGER fail_oauth_access_insert`,
+			name:    "访问令牌续期失败",
+			trigger: `CREATE TRIGGER fail_oauth_access_renew BEFORE UPDATE OF token_hash ON tokens WHEN NEW.source='oauth' BEGIN SELECT RAISE(FAIL, 'forced access failure'); END`,
+			drop:    `DROP TRIGGER fail_oauth_access_renew`,
 		},
 	}
 	for _, tc := range cases {

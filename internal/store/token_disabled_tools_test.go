@@ -211,7 +211,7 @@ func TestUpdateOAuthTokenPermissionsAcrossRefresh(t *testing.T) {
 				if _, err = st.RotateOAuthRefreshToken(ctx, OAuthRefreshTokenRotation{
 					TokenHash: fmt.Sprintf("refresh-%d", generation-1),
 					ClientID:  client.ClientID, Resource: resource,
-					AccessTokenName: accessHash, AccessTokenHash: accessHash,
+					AccessTokenHash:  accessHash,
 					RefreshTokenHash: fmt.Sprintf("refresh-%d", generation),
 					Now:              now + int64(generation), AccessExpiresAt: expiresAt, RefreshExpiresAt: expiresAt,
 				}); err != nil {

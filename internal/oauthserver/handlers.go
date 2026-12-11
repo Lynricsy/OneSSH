@@ -362,7 +362,6 @@ func (s *Server) refreshAccessToken(w http.ResponseWriter, r *http.Request) {
 		TokenHash:        store.TokenHash(plainRefreshToken),
 		ClientID:         r.PostForm.Get("client_id"),
 		Resource:         resource,
-		AccessTokenName:  fmt.Sprintf("OAuth · %s · %s", r.PostForm.Get("client_id"), plainToken[len(plainToken)-8:]),
 		AccessTokenHash:  store.TokenHash(plainToken),
 		RefreshTokenHash: store.TokenHash(plainRotatedRefreshToken),
 		Now:              now.Unix(),

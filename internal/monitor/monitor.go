@@ -117,6 +117,9 @@ func (m *Manager) cleanup(ctx context.Context) {
 	} else if err = m.Store.MarkCommandRunOutputsCleaned(ctx, deletable); err != nil {
 		log.Printf("收敛命令输出清理状态失败: %v", err)
 	}
+	if err := m.Store.PruneExpiredOAuth(ctx, time.Now().Unix()); err != nil {
+		log.Printf("清理过期 OAuth 令牌失败: %v", err)
+	}
 }
 func (m *Manager) Poll(ctx context.Context) {
 	if ctx.Err() != nil {
