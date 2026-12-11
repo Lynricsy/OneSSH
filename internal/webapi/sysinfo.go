@@ -438,6 +438,8 @@ type SystemInfo struct {
 	Keys            int    `json:"keys"`
 	Tokens          int    `json:"tokens"`
 	GeoIP           bool   `json:"geoip"`
+	// PublicURL 是显式配置的 ONESSH_PUBLIC_URL，未配置时为空，前端回退到当前访问来源拼 MCP 地址。
+	PublicURL string `json:"public_url"`
 }
 
 func (a *API) systemInfo(w http.ResponseWriter, r *http.Request) {

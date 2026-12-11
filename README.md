@@ -180,7 +180,7 @@ http://localhost:8866/mcp
 </td>
 <td>
 
-给不能执行 OAuth 流程的客户端使用。在**令牌**页创建后，所有请求携带：
+给不能执行 OAuth 流程的客户端使用。在**令牌**页创建后，弹窗会给出已填好令牌的常见客户端配置；所有请求携带：
 
 ```http
 Authorization: Bearer osh_...

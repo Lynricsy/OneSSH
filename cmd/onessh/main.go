@@ -72,7 +72,7 @@ func main() {
 	if os.Getenv("ONESSH_MASTER_KEY_FILE") != "" {
 		keySource = "文件 " + os.Getenv("ONESSH_MASTER_KEY_FILE")
 	}
-	adminAPI.System = webapi.SystemInfo{Version: version, StartedAt: time.Now().Unix(), Listen: cfg.Listen, DataDir: cfg.DataDir, MasterKeySource: keySource}
+	adminAPI.System = webapi.SystemInfo{Version: version, StartedAt: time.Now().Unix(), Listen: cfg.Listen, DataDir: cfg.DataDir, MasterKeySource: keySource, PublicURL: oauthService.PublicURL}
 
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/login", http.HandlerFunc(adminAuth.Login))

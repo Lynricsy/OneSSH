@@ -2,6 +2,7 @@ import { Check, Copy } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/cn'
+import { copyText } from '@/lib/clipboard'
 
 /**
  * 带复制按钮的原文块：命令、调用摘要这类需要原样带走的内容统一走这里。
@@ -18,14 +19,13 @@ export function CopyableBlock({
 }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      toast.success('已复制')
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
+    if (!(await copyText(value))) {
       toast.error('复制失败，请手动选择文本')
+      return
     }
+    setCopied(true)
+    toast.success('已复制')
+    window.setTimeout(() => setCopied(false), 1600)
   }
   return (
     <div>

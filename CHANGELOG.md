@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 令牌页顶部新增「接入 MCP 客户端」：显示本实例的 MCP 地址（优先取 `ONESSH_PUBLIC_URL`，未设置时用当前访问地址），并给出通用 JSON、Claude Code、Codex 的 OAuth 接入写法；创建令牌后的弹窗附带已填好令牌的同款配置。`GET /api/v1/system` 新增 `public_url` 字段。非 HTTPS 部署下复制按钮回退到 `execCommand`（[#43](https://github.com/Lynricsy/OneSSH/issues/43)）。
+
 ### 修复
 
 - OAuth 刷新不再每次新增一条访问令牌记录：刷新改为原地续期该授权签发时的令牌行（旧访问令牌立即失效），令牌页每个授权只占一行；令牌 ID 不再每小时变化，Agent 在刷新前启动的后台任务（`job_status` / `job_logs` / `job_kill`）和会话目录/环境变量在刷新后仍归属同一令牌。每小时的定期清理会删除已无可用刷新令牌的过期 OAuth 访问令牌（连同主机授权与会话）以及过期的刷新令牌和授权码，升级后历史堆积的记录在首次清理时移除（[#42](https://github.com/Lynricsy/OneSSH/issues/42)）。
