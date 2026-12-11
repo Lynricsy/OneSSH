@@ -32,28 +32,48 @@ func main() {
 		log.Fatal(err)
 	}
 	defer st.Close()
-	memEngine := memoryx.New(st, memoryx.EmbeddingConfig{
-		APIURL: cfg.EmbeddingAPIURL,
-		APIKey: cfg.EmbeddingAPIKey,
-		Model:  cfg.EmbeddingModel,
-	})
 	box, err := cryptox.New(cfg.MasterKey)
 	if err != nil {
 		log.Fatal(err)
 	}
-	pool := sshpool.New(st, box)
-	defer pool.Close()
-	hosts := hostmanager.New(st, box, pool)
-	bus := events.New()
 	// oauthService 先建：它会校验并规范化 ONESSH_PUBLIC_URL，MCP 的 serverInfo 图标直接复用该结果
 	oauthService, err := oauthserver.New(st, cfg.PublicURL)
 	if err != nil {
 		log.Fatal(err)
 	}
+	// 运行配置合并环境变量与控制台保存的值，记忆引擎和监控轮询都以合并后的值启动
+	runtimeSettings, err := webapi.LoadRuntimeSettings(st.DB, box, webapi.RuntimeEnv{
+		GeoIP:               cfg.GeoIP,
+		GeoIPFromEnv:        cfg.GeoIPFromEnv,
+		PollInterval:        cfg.PollInterval,
+		PollIntervalFromEnv: cfg.PollIntervalFromEnv,
+		Embedding:           memoryx.EmbeddingConfig{APIURL: cfg.EmbeddingAPIURL, APIKey: cfg.EmbeddingAPIKey, Model: cfg.EmbeddingModel},
+		EmbeddingFromEnv:    cfg.EmbeddingFromEnv,
+		Instance: webapi.InstanceConfig{
+			PublicURL:      oauthService.PublicURL,
+			MCPApps:        cfg.MCPApps,
+			SearchHelper:   cfg.SearchHelper,
+			DisabledTools:  cfg.DisabledTools.Names(),
+			CommandPolicy:  string(cfg.CommandPolicy.Mode),
+			CommandDeny:    len(cfg.CommandPolicy.Deny),
+			CommandAllow:   len(cfg.CommandPolicy.Allow),
+			CommandEnvKeys: cfg.CommandEnvKeys,
+			PathPolicy:     string(cfg.PathPolicy.Mode),
+			PathDeny:       len(cfg.PathPolicy.Deny),
+		},
+	})
+	if err != nil {
+		log.Fatalf("加载运行配置失败: %v", err)
+	}
+	memEngine := memoryx.New(st, runtimeSettings.Embedding())
+	pool := sshpool.New(st, box)
+	defer pool.Close()
+	hosts := hostmanager.New(st, box, pool)
+	bus := events.New()
 	mcpService := mcpserver.New(st, pool, bus, hosts, memEngine, mcpserver.Options{
 		DataDir:        cfg.DataDir,
 		PublicURL:      oauthService.PublicURL,
-		PollInterval:   cfg.PollInterval,
+		PollInterval:   runtimeSettings.PollInterval(),
 		SearchHelper:   cfg.SearchHelper,
 		MCPApps:        cfg.MCPApps,
 		DisabledTools:  cfg.DisabledTools,
@@ -68,6 +88,7 @@ func main() {
 	}
 	adminAPI := webapi.NewAPI(st, box, pool, hosts, mcpService.Exec, mcpService.Files, mcpService.Jobs, mcpService.Monitor, memEngine, bus)
 	adminAPI.Auth = adminAuth
+	adminAPI.Runtime = runtimeSettings
 	keySource := "环境变量 ONESSH_MASTER_KEY"
 	if os.Getenv("ONESSH_MASTER_KEY_FILE") != "" {
 		keySource = "文件 " + os.Getenv("ONESSH_MASTER_KEY_FILE")

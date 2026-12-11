@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   SignOut,
   Sun,
+  SlidersHorizontal,
   UserCircle,
   WarningCircle,
   X,
@@ -38,13 +39,15 @@ import { formatSize } from '@/lib/file-types'
 import { useTheme, type ThemeMode } from '@/lib/theme'
 import { getIdleMinutes, setIdleMinutes } from '@/lib/idle-lock'
 import { setUpdateCheckEnabled, UPGRADE_GUIDE_URL, useUpdateCheckEnabled, useUpdateInfo } from '@/lib/update-check'
+import { RuntimeTab } from './settings-runtime'
 
-type Tab = 'security' | 'sessions' | 'logins' | 'prefs' | 'about'
+type Tab = 'security' | 'sessions' | 'logins' | 'prefs' | 'runtime' | 'about'
 const TABS: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
   { id: 'security', label: '账户与密码', icon: <LockKey size={16} /> },
   { id: 'sessions', label: '登录设备', icon: <Desktop size={16} /> },
   { id: 'logins', label: '登录记录', icon: <ClockCounterClockwise size={16} /> },
   { id: 'prefs', label: '偏好设置', icon: <GearSix size={16} /> },
+  { id: 'runtime', label: '运行配置', icon: <SlidersHorizontal size={16} /> },
   { id: 'about', label: '关于系统', icon: <Info size={16} /> },
 ]
 
@@ -514,7 +517,6 @@ function AboutTab() {
     ['数据目录', <span className="font-mono">{s.data_dir}</span>],
     ['数据库大小', formatSize(s.db_bytes)],
     ['主密钥来源', s.master_key_source],
-    ['自动定位', s.geoip ? '开启（ipwho.is，HTTPS）' : '关闭（设置 ONESSH_GEOIP=on 开启）'],
     ['运行平台', `${s.platform} · ${s.go_version} · PID ${s.pid}`],
     ['纳管资源', `${s.hosts} 台主机 · ${s.keys} 把密钥 · ${s.tokens} 个令牌`],
   ]
@@ -539,7 +541,7 @@ export function SettingsPage() {
   const qc = useQueryClient()
   const account = useAccount()
   const content = useMemo(
-    () => ({ security: <SecurityTab />, sessions: <SessionsTab />, logins: <LoginsTab />, prefs: <PrefsTab />, about: <AboutTab /> })[tab] ?? <SecurityTab />,
+    () => ({ security: <SecurityTab />, sessions: <SessionsTab />, logins: <LoginsTab />, prefs: <PrefsTab />, runtime: <RuntimeTab />, about: <AboutTab /> })[tab] ?? <SecurityTab />,
     [tab],
   )
   return (

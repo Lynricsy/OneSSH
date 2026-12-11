@@ -399,11 +399,11 @@ export ONESSH_PATH_DENY='/etc/sudoers
 | `ONESSH_MASTER_KEY_FILE` | * | — | 主密钥文件路径，内容同上（允许首尾空白与换行）；适合 Docker secrets、systemd credential 等只读文件注入，避免明文出现在环境变量 |
 | `ONESSH_ADMIN_PASSWORD` | ✅ | — | WebUI 管理员初始密码；在控制台「系统设置」改过密码后以库中的 bcrypt 摘要为准，此变量只在未改过密码时生效 |
 | `ONESSH_ADMIN_RESET` | | — | 设为 `1` / `true` 启动一次：清除控制台设置的密码、恢复为 `ONESSH_ADMIN_PASSWORD`，并注销全部登录会话；恢复后请去掉该变量 |
-| `ONESSH_GEOIP` | | `off` | 主机分布地图的自动定位：`on`（兼容 `1` / `true`）时经 HTTPS 把主机公网 IP 发给 ipwho.is 查询位置；默认关闭，只显示手动标注的位置，不发起任何对外查询 |
+| `ONESSH_GEOIP` | | `off` | 主机分布地图的自动定位 † ：`on`（兼容 `1` / `true`）时经 HTTPS 把主机公网 IP 发给 ipwho.is 查询位置；默认关闭，只显示手动标注的位置，不发起任何对外查询 |
 | `ONESSH_LISTEN` | | `:8866` | HTTP 监听地址 |
 | `ONESSH_PUBLIC_URL` | | 按请求推导 | 对外访问来源，如 `https://ssh.example.com`；生产 OAuth 部署应显式设置，同时决定是否发布 MCP 服务器图标 |
 | `ONESSH_DATA_DIR` | | `/data` | SQLite 与 artifact 数据目录 |
-| `ONESSH_POLL_INTERVAL` | | `60` | 监控轮询秒数，设为 `0` 关闭；单轮最多并发采样 5 台，上一轮未结束时跳过新一轮 |
+| `ONESSH_POLL_INTERVAL` | | `60` | 监控轮询秒数 † ，设为 `0` 关闭；单轮最多并发采样 5 台，上一轮未结束时跳过新一轮。控制台可选 0 或 10–86400 秒 |
 | `ONESSH_MCP_APPS` | | `on` | `on` 为全部工具发布 MCP Apps 交互卡片资源与 `_meta.ui`；`off` 完全关闭卡片 |
 | `ONESSH_SEARCH_HELPER` | | `auto` | `auto` 在 Linux amd64/arm64 上启用临时搜索 helper；`off` 强制使用原生工具或纯 SFTP |
 | `ONESSH_DISABLED_TOOLS` | | — | 逗号分隔的工具组名（见工具清单），列出的组不注册为 MCP 工具，服务器 `instructions` 里的对应说明同时移除；未知组名启动即报错 |
@@ -413,9 +413,11 @@ export ONESSH_PATH_DENY='/etc/sudoers
 | `ONESSH_COMMAND_ENV_KEYS` | | — | 逗号分隔的额外敏感环境变量名，追加到内置键表；大小写不敏感 |
 | `ONESSH_PATH_POLICY` | | `off` | 文件写入路径策略档位：`off` / `deny`；未知值启动报错。见「路径策略」 |
 | `ONESSH_PATH_DENY` | | 内置规则 | 换行分隔的受保护路径，一行一条，空行与 `#` 注释忽略；绝对路径或 `~/` 开头，按路径分量匹配字面路径与远端解析出的真实路径。配置后整体替换内置规则。单列表上限 100 条、单条上限 512 字节 |
-| `ONESSH_EMBEDDING_API_URL` | | — | OpenAI 兼容 API 根地址，如 `https://api.example.com/v1`；需同时设置模型才启用 |
-| `ONESSH_EMBEDDING_API_KEY` | | — | embedding 服务 Bearer 密钥；服务不需要鉴权时可留空 |
-| `ONESSH_EMBEDDING_MODEL` | | — | embedding 模型名；换模型后旧向量自然不参与召回 |
+| `ONESSH_EMBEDDING_API_URL` | | — | OpenAI 兼容 API 根地址 † ，如 `https://api.example.com/v1`；需同时设置模型才启用 |
+| `ONESSH_EMBEDDING_API_KEY` | | — | embedding 服务 Bearer 密钥 † ；服务不需要鉴权时可留空。控制台保存的密钥经主密钥加密落库，接口不回传明文 |
+| `ONESSH_EMBEDDING_MODEL` | | — | embedding 模型名 † ；换模型后旧向量自然不参与召回 |
+
+标 † 的项也可以在控制台「系统设置 → 运行配置」修改，保存后立即生效、无需重启。对应环境变量非空时以环境变量为准，控制台只读；三个 `ONESSH_EMBEDDING_*` 视为一组，设置任一个即整组由环境变量接管。其余变量（主密钥、监听地址、命令/路径策略、禁用工具组等）只能经环境变量设置并重启生效，运行配置页只读展示它们的当前值。
 
 生成主密钥：
 
