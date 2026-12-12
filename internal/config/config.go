@@ -25,9 +25,15 @@ type Config struct {
 	EmbeddingAPIURL string
 	EmbeddingAPIKey string
 	EmbeddingModel  string
-	SearchHelper    bool
-	MCPApps         bool
-	DisabledTools   toolgroups.Disabled
+	// GeoIP 是主机分布地图的自动定位开关，默认关闭。
+	GeoIP bool
+	// 以下三项也可在控制台「运行配置」修改；对应环境变量非空时以环境变量为准，控制台只读。
+	GeoIPFromEnv        bool
+	PollIntervalFromEnv bool
+	EmbeddingFromEnv    bool
+	SearchHelper        bool
+	MCPApps             bool
+	DisabledTools       toolgroups.Disabled
 	// CommandPolicy 是实例级命令策略，默认 off；CommandEnvKeys 在内置敏感环境变量
 	// 之外额外拦截的键名。
 	CommandPolicy  cmdpolicy.Policy
@@ -67,6 +73,12 @@ func Load() (Config, error) {
 	cfg.EmbeddingAPIURL = strings.TrimRight(os.Getenv("ONESSH_EMBEDDING_API_URL"), "/")
 	cfg.EmbeddingAPIKey = os.Getenv("ONESSH_EMBEDDING_API_KEY")
 	cfg.EmbeddingModel = os.Getenv("ONESSH_EMBEDDING_MODEL")
+	cfg.EmbeddingFromEnv = cfg.EmbeddingAPIURL != "" || cfg.EmbeddingAPIKey != "" || cfg.EmbeddingModel != ""
+	// ONESSH_GEOIP 只有 on（兼容 1 / true，不区分大小写）才开启；设了其他值同样视为由环境变量锁定为关闭。
+	if geo := strings.ToLower(strings.TrimSpace(os.Getenv("ONESSH_GEOIP"))); geo != "" {
+		cfg.GeoIPFromEnv = true
+		cfg.GeoIP = geo == "on" || geo == "1" || geo == "true"
+	}
 	switch envDefault("ONESSH_SEARCH_HELPER", "auto") {
 	case "auto":
 		cfg.SearchHelper = true
@@ -109,6 +121,7 @@ func Load() (Config, error) {
 		return cfg, fmt.Errorf("ONESSH_PATH_POLICY/ONESSH_PATH_DENY %w", err)
 	}
 	cfg.PathPolicy = pathPolicy
+	cfg.PollIntervalFromEnv = os.Getenv("ONESSH_POLL_INTERVAL") != ""
 	seconds, err := strconv.Atoi(envDefault("ONESSH_POLL_INTERVAL", "60"))
 	if err != nil || seconds < 0 {
 		return cfg, fmt.Errorf("ONESSH_POLL_INTERVAL 必须是非负整数")

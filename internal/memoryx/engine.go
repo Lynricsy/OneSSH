@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -23,16 +24,25 @@ const (
 )
 
 type Engine struct {
-	store    *store.Store
-	embedder *Embedder
+	store *store.Store
+	// embedder 可由控制台在运行中替换；每次调用只 Load 一次，同一次召回的查询向量与候选向量必然出自同一模型。
+	embedder atomic.Pointer[Embedder]
 }
 
 func New(st *store.Store, cfg EmbeddingConfig) *Engine {
-	var embedder *Embedder
+	e := &Engine{store: st}
+	e.Reconfigure(cfg)
+	return e
+}
+
+// Reconfigure 换用新的 embedding 配置，立即对之后的写入与召回生效；未启用时退化为纯 FTS。
+// 已有记忆的向量不重算：换模型后旧向量按模型名过滤，自然不参与召回。
+func (e *Engine) Reconfigure(cfg EmbeddingConfig) {
 	if cfg.Enabled() {
-		embedder = newEmbedder(cfg)
+		e.embedder.Store(newEmbedder(cfg))
+	} else {
+		e.embedder.Store(nil)
 	}
-	return &Engine{store: st, embedder: embedder}
 }
 
 type RememberInput struct {
@@ -106,13 +116,13 @@ func (e *Engine) Remember(ctx context.Context, in RememberInput) (id int64, dedu
 		HostID: in.HostID, Content: content, Source: source, Importance: importance, Veracity: veracity,
 		TokenID: in.TokenID, CreatedAt: now, UpdatedAt: now,
 	}
-	if e.embedder != nil {
-		vector, embedErr := e.embedder.Embed(ctx, content)
+	if embedder := e.embedder.Load(); embedder != nil {
+		vector, embedErr := embedder.Embed(ctx, content)
 		if embedErr != nil {
 			log.Printf("memory embedding 写入失败，已退化为纯 FTS: %v", embedErr)
 		} else {
 			memory.Embedding = encodeVector(vector)
-			memory.EmbeddingModel = sql.NullString{String: e.embedder.cfg.Model, Valid: true}
+			memory.EmbeddingModel = sql.NullString{String: embedder.cfg.Model, Valid: true}
 			embedded = true
 		}
 	}
@@ -144,13 +154,13 @@ func (e *Engine) Update(ctx context.Context, memory store.Memory, newContent *st
 	if contentChanged {
 		memory.Embedding = nil
 		memory.EmbeddingModel = sql.NullString{}
-		if e.embedder != nil {
-			vector, err := e.embedder.Embed(ctx, memory.Content)
+		if embedder := e.embedder.Load(); embedder != nil {
+			vector, err := embedder.Embed(ctx, memory.Content)
 			if err != nil {
 				log.Printf("memory embedding 更新失败，已退化为纯 FTS: %v", err)
 			} else {
 				memory.Embedding = encodeVector(vector)
-				memory.EmbeddingModel = sql.NullString{String: e.embedder.cfg.Model, Valid: true}
+				memory.EmbeddingModel = sql.NullString{String: embedder.cfg.Model, Valid: true}
 			}
 		}
 	}
@@ -194,13 +204,13 @@ func (e *Engine) Recall(ctx context.Context, hostID sql.NullInt64, includeGlobal
 	}
 
 	hybrid := false
-	if e.embedder != nil {
-		queryVector, embedErr := e.embedder.Embed(ctx, query)
+	if embedder := e.embedder.Load(); embedder != nil {
+		queryVector, embedErr := embedder.Embed(ctx, query)
 		if embedErr != nil {
 			log.Printf("memory embedding 召回失败，已退化为纯 FTS: %v", embedErr)
 		} else {
 			hybrid = true
-			vectors, err := e.store.ListMemoryVectors(ctx, hostID, includeGlobal, e.embedder.cfg.Model)
+			vectors, err := e.store.ListMemoryVectors(ctx, hostID, includeGlobal, embedder.cfg.Model)
 			if err != nil {
 				return nil, "hybrid", err
 			}

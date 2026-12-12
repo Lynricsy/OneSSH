@@ -40,7 +40,7 @@ export type SystemInfo = {
   hosts: number
   keys: number
   tokens: number
-  geoip: boolean
+  public_url: string
 }
 
 export const useAccount = () => useQuery({ queryKey: ['account'], queryFn: () => api<AccountInfo>('/account'), staleTime: 30_000 })

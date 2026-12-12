@@ -437,13 +437,13 @@ type SystemInfo struct {
 	Hosts           int    `json:"hosts"`
 	Keys            int    `json:"keys"`
 	Tokens          int    `json:"tokens"`
-	GeoIP           bool   `json:"geoip"`
+	// PublicURL 是显式配置的 ONESSH_PUBLIC_URL，未配置时为空，前端回退到当前访问来源拼 MCP 地址。
+	PublicURL string `json:"public_url"`
 }
 
 func (a *API) systemInfo(w http.ResponseWriter, r *http.Request) {
 	info := a.System
 	info.GoVersion, info.Platform, info.PID = runtime.Version(), runtime.GOOS+"/"+runtime.GOARCH, os.Getpid()
-	info.GeoIP = geoIPEnabled()
 	if info.DataDir != "" {
 		for _, name := range []string{"onessh.db", "onessh.db-wal"} {
 			if st, err := os.Stat(filepath.Join(info.DataDir, name)); err == nil {

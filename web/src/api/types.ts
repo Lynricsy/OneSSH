@@ -220,7 +220,7 @@ export type GeoInfo = {
 }
 
 export type GeoResponse = {
-  /** 是否按公网 IP 自动定位（ONESSH_GEOIP=on 才开启）；关闭时只返回手动标注的位置 */
+  /** 是否按公网 IP 自动定位（默认关闭，在运行配置或经 ONESSH_GEOIP 开启）；关闭时只返回手动标注的位置 */
   auto_lookup: boolean
   origin: GeoInfo | null
   hosts: GeoInfo[]
