@@ -25,6 +25,9 @@ import { SettingsPage } from '@/pages/settings'
 // 地图页带着世界边界数据（约 100 KB），按需加载，不拖慢其余页面
 const MapPage = lazy(() => import('@/pages/map').then((m) => ({ default: m.MapPage })))
 
+// 组件画廊只在开发构建注册，生产包里不含该页面
+const UiGallery = import.meta.env.DEV ? lazy(() => import('@/pages/ui-gallery')) : null
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false },
@@ -80,6 +83,16 @@ export default function App() {
                 <Route path="/login" element={<LoginPage />} />
                 {/* 授权页是给第三方客户端看的独立全页，不套 AppShell 的导航与顶栏 */}
                 <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
+                {UiGallery && (
+                  <Route
+                    path="/__ui"
+                    element={
+                      <Suspense fallback={null}>
+                        <UiGallery />
+                      </Suspense>
+                    }
+                  />
+                )}
                 <Route element={<AppShell />}>
                   <Route index element={<DashboardPage />} />
                   <Route
