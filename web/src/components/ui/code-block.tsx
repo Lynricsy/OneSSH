@@ -18,6 +18,7 @@ export function CodeBlock({
   wrap = true,
   codeRef,
   className,
+  preClassName,
 }: {
   children: string
   label?: string
@@ -27,6 +28,8 @@ export function CodeBlock({
   wrap?: boolean
   codeRef?: React.Ref<HTMLElement>
   className?: string
+  /** 额外的 pre 类，例如比 clamp 更矮的限高 */
+  preClassName?: string
 }) {
   const [copied, setCopied] = useState(false)
   const doCopy = async () => {
@@ -57,6 +60,7 @@ export function CodeBlock({
           tone === 'surface' ? 'border border-border bg-bg text-text' : 'bg-term-bg text-term-fg',
           clamp && 'max-h-56 overflow-auto',
           wrap ? 'break-all whitespace-pre-wrap' : 'overflow-x-auto whitespace-pre',
+          preClassName,
         )}
       >
         <code ref={codeRef}>{children}</code>

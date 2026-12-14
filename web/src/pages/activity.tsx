@@ -163,7 +163,8 @@ function EventPayload({ event }: { event: StreamEvent }) {
         label={[stream, runID].filter(Boolean).join(' · ')}
         // 输出是流式片段，逐条复制没有意义；需要完整输出时到审计详情里看
         copy={false}
-        clamp
+        // 事件流里的片段只预览几行，比详情里的 clamp 更矮
+        preClassName="max-h-24 overflow-auto"
       >
         {content}
       </CodeBlock>
