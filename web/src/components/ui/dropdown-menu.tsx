@@ -4,8 +4,9 @@ import { cn } from '@/lib/cn'
 
 /** 菜单外观常量：下拉菜单与文件页右键菜单共用 */
 export const menuContentClass = 'z-50 min-w-40 rounded-lg border border-border bg-surface p-1 shadow-pop'
+// hover / focus-visible 给原生 button 实现的菜单（文件页右键菜单）用，Radix 项靠 data-highlighted
 export const menuItemClass =
-  'flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm select-none outline-none data-[highlighted]:bg-surface-2'
+  'flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm select-none outline-none hover:bg-surface-2 focus-visible:bg-surface-2 data-[highlighted]:bg-surface-2'
 export const menuSeparatorClass = 'my-1 h-px bg-border'
 
 export const DropdownMenu = DropdownMenuPrimitive.Root

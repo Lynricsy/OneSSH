@@ -34,13 +34,3 @@ export function Badge({ className, variant = 'default', appearance = 'soft', dot
     </span>
   )
 }
-
-/** 旧状态点：Step 11 删除，新代码用 <Badge dot> */
-export function Dot({ className, pulse }: { className?: string; pulse?: boolean }) {
-  return (
-    <span
-      className={cn('inline-block size-1.5 rounded-full bg-current', pulse && 'opacity-70', className)}
-      aria-hidden
-    />
-  )
-}

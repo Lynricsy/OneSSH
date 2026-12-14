@@ -4,7 +4,7 @@ import { mockApi } from './fixtures/api'
 
 /**
  * 截图巡检：每条路由 × 三种组合各截一张整页图（产物，不做快照比对），
- * 并断言无未模拟请求、无运行时错误；已迁移到新设计的路由额外检查横向溢出与 axe 对比度/点击尺寸。
+ * 并断言无未模拟请求、无运行时错误、无横向溢出，以及 axe 对比度/点击尺寸零违规。
  */
 
 type RouteSpec = { name: string; path: string; ready?: (page: Page) => Locator }
@@ -39,36 +39,6 @@ const COMBOS = [
   { name: 'light@390x844', theme: 'light', viewport: { width: 390, height: 844 } },
 ] as const
 
-/** 已迁移到新设计的路由名（含状态截图名）；Step 11 删除，届时对全部路由断言 */
-const MIGRATED = new Set<string>([
-  'ui',
-  'state-host-dialog',
-  'state-command-palette',
-  'state-mobile-drawer',
-  'settings-security',
-  'settings-sessions',
-  'settings-logins',
-  'settings-prefs',
-  'settings-runtime',
-  'settings-about',
-  'login',
-  'oauth',
-  'not-found',
-  'activity',
-  'jobs',
-  'memories',
-  'hosts',
-  'keys',
-  'tokens',
-  'dashboard',
-  'metrics',
-  'map',
-  'files',
-  'terminal',
-  // 迁移中自查：VISUAL_MIGRATED=hosts,keys 临时把这些路由纳入断言，不必改本文件
-  ...(process.env.VISUAL_MIGRATED ?? '').split(',').filter(Boolean),
-])
-
 test.describe.configure({ mode: 'parallel' })
 
 async function open(page: Page, theme: string, path: string) {
@@ -81,7 +51,7 @@ async function open(page: Page, theme: string, path: string) {
 }
 
 /** scope：只扫描该选择器内的元素（状态截图只检查浮层本身，背后的页面由各自路由负责） */
-async function assertMigrated(page: Page, scope?: string) {
+async function assertLayout(page: Page, scope?: string) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow, '页面出现横向溢出').toBeLessThanOrEqual(0)
   const builder = new AxeBuilder({ page })
@@ -107,7 +77,7 @@ for (const combo of COMBOS) {
         await page.screenshot({ path: `test-results/visual/${combo.name}/${route.name}.png`, fullPage: true })
         expect(api.unmocked, '未模拟的 API 请求').toEqual([])
         expect(errors, '页面运行时错误').toEqual([])
-        if (MIGRATED.has(route.name)) await assertMigrated(page)
+        await assertLayout(page)
       })
     }
   })
@@ -123,7 +93,7 @@ test.describe('states', () => {
     await page.screenshot({ path: 'test-results/visual/light@1440x900/state-host-dialog.png' })
     expect(api.unmocked).toEqual([])
     expect(errors).toEqual([])
-    if (MIGRATED.has('state-host-dialog')) await assertMigrated(page, '[role="dialog"]')
+    await assertLayout(page, '[role="dialog"]')
   })
 
   test('command palette', async ({ page }) => {
@@ -135,7 +105,7 @@ test.describe('states', () => {
     await page.screenshot({ path: 'test-results/visual/light@1440x900/state-command-palette.png' })
     expect(api.unmocked).toEqual([])
     expect(errors).toEqual([])
-    if (MIGRATED.has('state-command-palette')) await assertMigrated(page, '[role="dialog"]')
+    await assertLayout(page, '[role="dialog"]')
   })
 
   test('mobile drawer', async ({ page }) => {
@@ -146,6 +116,6 @@ test.describe('states', () => {
     await page.screenshot({ path: 'test-results/visual/light@390x844/state-mobile-drawer.png' })
     expect(api.unmocked).toEqual([])
     expect(errors).toEqual([])
-    if (MIGRATED.has('state-mobile-drawer')) await assertMigrated(page, '[role="dialog"]')
+    await assertLayout(page, '[role="dialog"]')
   })
 })

@@ -1,23 +1,12 @@
 #!/usr/bin/env node
 // 设计守卫：扫描 src/**/*.{ts,tsx}，禁止脱离设计令牌的写法。
-// 用法：node scripts/check-design.mjs [--list-legacy] [--files src/a.tsx,src/b.tsx]
-// --files：只检查列出的文件（无视 LEGACY），迁移某几页时用来自查
+// 用法：node scripts/check-design.mjs（npm run check:design；build 前自动执行）
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const srcDir = join(root, 'src')
-
-/** 尚未迁移到新设计的文件：命中规则不计失败；迁移完一个就删一个 */
-const LEGACY = [
-  'app.tsx',
-  'components/copyable-block.tsx',
-  'components/ui/card.tsx',
-  'components/ui/stat-card.tsx',
-  'components/ui/stat-strip.tsx',
-  'lib/use-locations.ts',
-]
 
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black'
 const TOKENS = 'bg|surface|surface-2|border|border-strong|text|muted|faint|accent|accent-hover|accent-fg|success|warning|danger|info'
@@ -112,40 +101,17 @@ function walk(dir) {
 
 const files = walk(srcDir).sort()
 const violations = []
-const hitFiles = new Set()
 
 for (const full of files) {
   const file = relative(srcDir, full).split(sep).join('/')
   const lines = readFileSync(full, 'utf8').split('\n')
   lines.forEach((line, i) => {
     for (const rule of RULES) {
-      for (const hit of rule.test(line, file)) {
-        hitFiles.add(file)
-        violations.push({ file, line: i + 1, rule: rule.id, desc: rule.desc, hit })
-      }
+      for (const hit of rule.test(line, file)) violations.push({ file, line: i + 1, rule: rule.id, desc: rule.desc, hit })
     }
   })
 }
 
-if (process.argv.includes('--list-legacy')) {
-  for (const file of [...hitFiles].sort()) console.log(file)
-  process.exit(0)
-}
-
-const filesArg = process.argv.indexOf('--files')
-if (filesArg > 0) {
-  const only = new Set((process.argv[filesArg + 1] ?? '').split(',').map((f) => f.trim().replace(/^(web\/)?src\//, '')))
-  const hits = violations.filter((v) => only.has(v.file))
-  for (const v of hits) console.log(`src/${v.file}:${v.line} ${v.rule} ${v.desc}  ${v.hit}`)
-  console.log(`design guard (--files): ${hits.length} violations in ${only.size} files`)
-  process.exit(hits.length ? 1 : 0)
-}
-
-const legacy = new Set(LEGACY)
-const failing = violations.filter((v) => !legacy.has(v.file))
-for (const v of failing) console.log(`src/${v.file}:${v.line} ${v.rule} ${v.desc}  ${v.hit}`)
-// 已从 LEGACY 移除却不存在的文件名属于脚本失修，同样报错
-const stale = LEGACY.filter((f) => !files.some((full) => relative(srcDir, full).split(sep).join('/') === f))
-for (const f of stale) console.log(`LEGACY 中的文件不存在：${f}`)
-console.log(`design guard: ${failing.length} violations, ${legacy.size} legacy files`)
-process.exit(failing.length || stale.length ? 1 : 0)
+for (const v of violations) console.log(`src/${v.file}:${v.line} ${v.rule} ${v.desc}  ${v.hit}`)
+console.log(`design guard: ${violations.length} violations`)
+process.exit(violations.length ? 1 : 0)
