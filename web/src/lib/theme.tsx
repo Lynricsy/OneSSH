@@ -5,8 +5,8 @@ export type ResolvedTheme = 'light' | 'dark'
 
 const STORAGE_KEY = 'onessh-theme'
 const DARK_QUERY = '(prefers-color-scheme: dark)'
-/** 与 global.css 中 --bg 保持一致，供 <meta name="theme-color"> 使用 */
-const BG: Record<ResolvedTheme, string> = { light: '#f6f7f8', dark: '#0b0d10' }
+/** 与 global.css 的 --surface 一致，供 <meta name="theme-color"> 使用 */
+const BG: Record<ResolvedTheme, string> = { light: '#ffffff', dark: '#12151a' }
 
 type ThemeContextValue = { mode: ThemeMode; resolved: ResolvedTheme; setMode: (m: ThemeMode) => void }
 

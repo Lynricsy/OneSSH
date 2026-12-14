@@ -17,7 +17,7 @@ const SUPERELLIPSE =
  *
  * 几何与 `web/public/logo.svg`（favicon）共用同一份 32×32 网格，改一处必须改另一处。
  * 线宽 3.2 / 2.7 与两组元素间 2.6 的间隙是 16px favicon 下仍能分辨的下限，调整前先在
- * 小尺寸下验证。渐变与描边都走 accent 令牌，浅色 / 深色主题自动适配。
+ * 小尺寸下验证。渐变与描边走 --brand-* 令牌，与 favicon 同色，不随主题变化。
  *
  * 尺寸由调用方通过 className 给（`size-8` 之类）。留白已经画进 viewBox，不要再加 padding；
  * 外框不是 border-radius，传圆角类名不会有任何效果。
@@ -26,23 +26,23 @@ export function LogoTile({ className }: { className?: string }) {
   // 同一页面可能同时出现多个实例，渐变 id 必须唯一，否则后挂载的会抢走前面的引用
   const gradient = useId()
   return (
-    <svg viewBox="0 0 32 32" aria-hidden className={cn('shrink-0 text-accent-fg', className)}>
+    <svg viewBox="0 0 32 32" aria-hidden className={cn('shrink-0', className)}>
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0" style={{ stopColor: 'var(--accent)' }} />
-          <stop offset="1" style={{ stopColor: 'var(--accent-hover)' }} />
+          <stop offset="0" style={{ stopColor: 'var(--brand-from)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--brand-to)' }} />
         </linearGradient>
       </defs>
       <path d={SUPERELLIPSE} fill={`url(#${gradient})`} />
       <path
         d="M7.8 9.2 13.6 16 7.8 22.8"
         fill="none"
-        stroke="currentColor"
+        stroke="var(--brand-ink)"
         strokeWidth="3.2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <g stroke="currentColor" strokeWidth="2.7" strokeLinecap="round">
+      <g stroke="var(--brand-ink)" strokeWidth="2.7" strokeLinecap="round">
         <path d="M19.2 10.6h5.2" />
         <path d="M19.2 16h5.2" />
         <path d="M19.2 21.4h5.2" />
