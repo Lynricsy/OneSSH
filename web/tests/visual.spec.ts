@@ -40,7 +40,7 @@ const COMBOS = [
 ] as const
 
 /** 已迁移到新设计的路由名（含状态截图名）；Step 11 删除，届时对全部路由断言 */
-const MIGRATED = new Set<string>([])
+const MIGRATED = new Set<string>(['ui'])
 
 test.describe.configure({ mode: 'parallel' })
 

@@ -3,6 +3,7 @@ import { geoDistance } from 'd3-geo'
 import { useGeo, useGeoLatency } from '@/api/queries'
 import type { GeoInfo, GeoLatency } from '@/api/types'
 import { countryName, numericOf } from '@/lib/countries'
+import type { Tone } from '@/lib/tone'
 
 export type LocationGroup = {
   key: string
@@ -40,19 +41,20 @@ export function placeLabel(info: Pick<GeoInfo, 'city' | 'region' | 'country' | '
   return city && city !== country ? `${city} · ${country}` : country
 }
 
-export type LatencyTone = { color: string; label: string; level: 'great' | 'good' | 'fair' | 'poor' | 'jump' | 'down' | 'none' }
+/** color 为旧字段（Step 11 删除），新代码读 tone 并经 toneVar 取色 */
+export type LatencyTone = { color: string; tone: Tone; label: string; level: 'great' | 'good' | 'fair' | 'poor' | 'jump' | 'down' | 'none' }
 
 export function latencyTone(item?: Pick<GeoLatency, 'latency_ms' | 'via_jump' | 'error'> | { latency_ms?: number | null; via_jump?: boolean; error?: string }): LatencyTone {
-  if (!item) return { color: '#94a3b8', label: '—', level: 'none' }
-  if (item.via_jump) return { color: '#818cf8', label: '经跳板', level: 'jump' }
-  if (item.error) return { color: '#94a3b8', label: '不可达', level: 'down' }
+  if (!item) return { color: '#94a3b8', tone: 'default', label: '—', level: 'none' }
+  if (item.via_jump) return { color: '#818cf8', tone: 'info', label: '经跳板', level: 'jump' }
+  if (item.error) return { color: '#94a3b8', tone: 'default', label: '不可达', level: 'down' }
   const ms = item.latency_ms
-  if (ms == null) return { color: '#94a3b8', label: '—', level: 'none' }
-  if (ms <= 0) return { color: '#22c55e', label: '<1 ms', level: 'great' }
-  if (ms <= 80) return { color: '#22c55e', label: `${ms} ms`, level: 'great' }
-  if (ms <= 160) return { color: '#14b8a6', label: `${ms} ms`, level: 'good' }
-  if (ms <= 260) return { color: '#f59e0b', label: `${ms} ms`, level: 'fair' }
-  return { color: '#f43f5e', label: `${ms} ms`, level: 'poor' }
+  if (ms == null) return { color: '#94a3b8', tone: 'default', label: '—', level: 'none' }
+  if (ms <= 0) return { color: '#22c55e', tone: 'success', label: '<1 ms', level: 'great' }
+  if (ms <= 80) return { color: '#22c55e', tone: 'success', label: `${ms} ms`, level: 'great' }
+  if (ms <= 160) return { color: '#14b8a6', tone: 'success', label: `${ms} ms`, level: 'good' }
+  if (ms <= 260) return { color: '#f59e0b', tone: 'warning', label: `${ms} ms`, level: 'fair' }
+  return { color: '#f43f5e', tone: 'danger', label: `${ms} ms`, level: 'poor' }
 }
 
 export function useServerLocations({ includeArchived = false }: { includeArchived?: boolean } = {}) {
