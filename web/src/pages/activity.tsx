@@ -1,13 +1,4 @@
-import {
-  Broadcast,
-  CheckCircle,
-  HardDrives,
-  Lightning,
-  MagnifyingGlass,
-  Pulse,
-  ShieldWarning,
-  Timer,
-} from '@phosphor-icons/react'
+import { Broadcast, MagnifyingGlass, Pulse } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import {
@@ -18,24 +9,24 @@ import {
   type AuditFilter,
 } from '@/api/queries'
 import type { Audit, AuditOutcome, StreamEvent } from '@/api/types'
-import { Badge, Dot } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { CommandRunDetail, ParamsList } from '@/components/command-run-detail'
-import { CopyableBlock } from '@/components/copyable-block'
+import { CommandRunDetail, OutcomeBadge, ParamsList } from '@/components/command-run-detail'
+import { Badge } from '@/components/ui/badge'
+import { CodeBlock } from '@/components/ui/code-block'
 import { DataTable, type Column } from '@/components/ui/data-table'
+import { DescriptionList } from '@/components/ui/description-list'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { PageHeader } from '@/components/ui/page-header'
-import { StatStrip } from '@/components/ui/stat-strip'
-import { PageTransition } from '@/components/ui/page-transition'
+import { Panel, PanelGrid, PanelHeader } from '@/components/ui/panel'
 import { Select } from '@/components/ui/select'
 import { Sheet } from '@/components/ui/sheet'
+import { StatRow } from '@/components/ui/stat-row'
+import { Tabs } from '@/components/ui/tabs'
 import { useEventStream } from '@/hooks/use-event-stream'
 import { auditParamEntries, auditSummary, parseAuditParams } from '@/lib/audit'
 import { cn } from '@/lib/cn'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, formatDuration } from '@/lib/format'
 
 /** 审计与事件流的时间戳是「毫秒」，与 lib/format 的「秒」契约不同，故本页单独格式化 */
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('zh-CN', { hour12: false })
@@ -49,14 +40,14 @@ const auditColumns: Column<Audit>[] = [
   {
     key: 'Ts',
     title: '时间',
-    // 审计日志没有时间就失去一半价值，窄屏也保留，靠收紧单元格内边距让出空间
-    className: 'w-[84px] font-mono text-[12px] text-muted tabular-nums',
+    // 审计日志没有时间就失去一半价值，窄屏也保留
+    className: 'w-[5.5rem] font-mono text-xs text-muted',
     render: (item) => clock(item.Ts),
   },
   {
     key: 'Tool',
     title: '工具',
-    className: 'w-[7.5rem] font-mono text-[13px]',
+    className: 'w-28 font-mono text-xs',
     render: (item) => (
       <span className="block truncate" title={item.Tool}>
         {item.Tool}
@@ -71,7 +62,7 @@ const auditColumns: Column<Audit>[] = [
     render: (item) => {
       const summary = auditSummary(item)
       return (
-        <span className="block truncate font-mono text-[12px] text-muted" title={summary || undefined}>
+        <span className="block truncate font-mono text-xs text-muted" title={summary || undefined}>
           {summary || '—'}
         </span>
       )
@@ -80,7 +71,8 @@ const auditColumns: Column<Audit>[] = [
   {
     key: 'TokenName',
     title: '调用令牌',
-    className: 'hidden w-[10rem] text-muted xl:table-cell',
+    // 右格只有约六成宽：固定列加起来超过格宽时，不设宽度的「调用」列会被挤到 0，令牌列只在很宽的屏上出现
+    className: 'hidden w-36 text-muted min-[1800px]:table-cell',
     render: (item) => {
       const label = tokenLabel(item)
       return (
@@ -93,7 +85,7 @@ const auditColumns: Column<Audit>[] = [
   {
     key: 'Host',
     title: '主机',
-    className: 'hidden w-[9rem] lg:table-cell text-muted',
+    className: 'hidden w-32 text-muted lg:table-cell',
     render: (item) => {
       const host = item.Host?.Valid ? item.Host.String : '—'
       return (
@@ -106,32 +98,19 @@ const auditColumns: Column<Audit>[] = [
   {
     key: 'OK',
     title: '调用结果',
-    className: 'w-[80px]',
-    // 一屏几十行里全是绿 badge 会淹没真正需要注意的失败，成功态降级为中性文字 + 状态点
-    render: (item) =>
-      item.Outcome === 'denied' ? (
-        <Badge variant="warning" title={item.DenyReason || undefined}>
-          策略拒绝
-        </Badge>
-      ) : item.OK ? (
-        <span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
-          <Dot className="text-success" />
-          成功
-        </span>
-      ) : (
-        <Badge variant="danger">失败</Badge>
-      ),
+    className: 'w-[5.5rem]',
+    render: (item) => <OutcomeBadge item={item} />,
   },
   {
     key: 'BytesOut',
     title: '输出',
-    className: 'hidden lg:table-cell w-[88px] text-right text-muted tabular-nums',
+    className: 'hidden w-20 text-right text-muted lg:table-cell',
     render: (item) => (item.BytesOut ? formatBytes(item.BytesOut) : '—'),
   },
   {
     key: 'DurationMS',
     title: '耗时',
-    className: 'w-[92px] text-right tabular-nums',
+    className: 'w-20 text-right',
     // 四位数以上的毫秒既难读又会撑宽列，统一在 1s 处进位
     render: (item) => formatDuration(item.DurationMS),
   },
@@ -142,10 +121,6 @@ function tokenLabel(item: Audit): string {
   if (item.TokenName?.Valid) return `${item.TokenName.String}${id ? ` · ${id}` : ''}`
   if (id) return `已删除令牌 · ${id}`
   return '系统'
-}
-
-function formatDuration(ms: number): string {
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -161,10 +136,8 @@ function EventPayload({ event }: { event: StreamEvent }) {
     const bits = [data.denied === true ? '策略拒绝' : data.ok === false ? '失败' : '成功', host, duration].filter(Boolean)
     return (
       <div className="mt-1.5 space-y-1">
-        {summary ? (
-          <p className="font-mono text-[12px] leading-[1.6] break-words text-text">{summary}</p>
-        ) : null}
-        <p className="text-[12px] text-muted">{bits.join(' · ')}</p>
+        {summary ? <p className="font-mono text-xs leading-5 break-words text-text">{summary}</p> : null}
+        <p className="text-xs text-muted">{bits.join(' · ')}</p>
       </div>
     )
   }
@@ -174,8 +147,8 @@ function EventPayload({ event }: { event: StreamEvent }) {
     const runID = typeof data.run_id === 'string' ? data.run_id.slice(0, 8) : ''
     return (
       <div className="mt-1.5 space-y-1">
-        <p className="font-mono text-[12px] leading-[1.6] break-words text-text">{command}</p>
-        <p className="text-[12px] text-muted">{['开始执行', host, runID].filter(Boolean).join(' · ')}</p>
+        <p className="font-mono text-xs leading-5 break-words text-text">{command}</p>
+        <p className="text-xs text-muted">{['开始执行', host, runID].filter(Boolean).join(' · ')}</p>
       </div>
     )
   }
@@ -184,14 +157,16 @@ function EventPayload({ event }: { event: StreamEvent }) {
     const stream = typeof data.stream === 'string' ? data.stream : 'output'
     const runID = typeof data.run_id === 'string' ? data.run_id.slice(0, 8) : ''
     return (
-      <div className="mt-1.5">
-        <p className="mb-1 text-[11px] font-mono text-muted">
-          {[stream, runID].filter(Boolean).join(' · ')}
-        </p>
-        <pre className="max-h-24 overflow-auto font-mono text-[12px] leading-[1.6] break-words whitespace-pre-wrap text-text">
-          {content}
-        </pre>
-      </div>
+      <CodeBlock
+        className="mt-1.5"
+        tone="terminal"
+        label={[stream, runID].filter(Boolean).join(' · ')}
+        // 输出是流式片段，逐条复制没有意义；需要完整输出时到审计详情里看
+        copy={false}
+        clamp
+      >
+        {content}
+      </CodeBlock>
     )
   }
   if (event.type === 'command_finished' && isRecord(data)) {
@@ -199,14 +174,10 @@ function EventPayload({ event }: { event: StreamEvent }) {
     const exitCode = typeof data.exit_code === 'number' ? `退出码 ${data.exit_code}` : ''
     const host = typeof data.host === 'string' ? data.host : ''
     const runID = typeof data.run_id === 'string' ? data.run_id.slice(0, 8) : ''
-    return (
-      <p className="mt-1.5 text-[12px] text-muted">
-        {[status, exitCode, host, runID].filter(Boolean).join(' · ')}
-      </p>
-    )
+    return <p className="mt-1.5 text-xs text-muted">{[status, exitCode, host, runID].filter(Boolean).join(' · ')}</p>
   }
   return (
-    <pre className="mt-1.5 max-h-24 overflow-auto font-mono text-[12px] leading-[1.6] break-words whitespace-pre-wrap text-muted">
+    <pre className="mt-1.5 max-h-24 overflow-auto font-mono text-xs leading-5 break-words whitespace-pre-wrap text-muted">
       {JSON.stringify(event.data)}
     </pre>
   )
@@ -220,57 +191,32 @@ function AuditDetail({ item }: { item: Audit }) {
 
   return (
     <div className="space-y-4">
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px] sm:grid-cols-3">
-        <div>
-          <dt className="text-[11px] tracking-wide text-muted uppercase">结果</dt>
-          <dd className="mt-1">
-            {item.Outcome === 'denied' ? (
-              <Badge variant="warning">策略拒绝</Badge>
-            ) : item.OK ? (
-              <span className="inline-flex items-center gap-1.5 text-muted">
-                <Dot className="text-success" />
-                成功
-              </span>
-            ) : (
-              <Badge variant="danger">失败</Badge>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-[11px] tracking-wide text-muted uppercase">耗时</dt>
-          <dd className="mt-1 tabular-nums">{formatDuration(item.DurationMS)}</dd>
-        </div>
-        <div>
-          <dt className="text-[11px] tracking-wide text-muted uppercase">输出</dt>
-          <dd className="mt-1 tabular-nums text-muted">
-            {item.BytesOut ? formatBytes(item.BytesOut) : '—'}
-          </dd>
-        </div>
-        <div className="col-span-2 sm:col-span-1">
-          <dt className="text-[11px] tracking-wide text-muted uppercase">令牌</dt>
-          <dd className="mt-1 truncate" title={tokenLabel(item)}>
-            {tokenLabel(item)}
-          </dd>
-        </div>
-      </dl>
+      <DescriptionList
+        layout="grid"
+        columns="grid-cols-1 sm:grid-cols-3"
+        items={[
+          { label: '结果', value: <OutcomeBadge item={item} /> },
+          { label: '耗时', value: formatDuration(item.DurationMS) },
+          { label: '输出', value: item.BytesOut ? formatBytes(item.BytesOut) : '' },
+          { label: '令牌', value: tokenLabel(item), title: tokenLabel(item) },
+        ]}
+      />
 
-      {item.Outcome === 'denied' && item.DenyReason ? (
-        <CopyableBlock label="拒绝原因" value={item.DenyReason} />
-      ) : null}
+      {item.Outcome === 'denied' && item.DenyReason ? <CodeBlock label="拒绝原因">{item.DenyReason}</CodeBlock> : null}
 
       {command ? (
-        <CopyableBlock label="命令" value={command} />
+        <CodeBlock label="命令">{command}</CodeBlock>
       ) : summary ? (
-        <CopyableBlock label="调用" value={summary} />
+        <CodeBlock label="调用">{summary}</CodeBlock>
       ) : null}
 
       {entries.length > 0 ? (
         <div>
-          <p className="mb-1.5 text-[11px] tracking-wide text-muted uppercase">参数</p>
+          <p className="mb-1 text-xs text-muted">参数</p>
           <ParamsList entries={entries} />
         </div>
       ) : !command && !summary ? (
-        <p className="text-[13px] text-muted">此次调用没有记录额外参数。</p>
+        <p className="text-sm text-muted">此次调用没有记录额外参数。</p>
       ) : null}
     </div>
   )
@@ -288,23 +234,16 @@ function AuditSheetContent({ item }: { item: Audit }) {
     <div className="space-y-4">
       {runIDs.length > 1 && (
         <div>
-          <p className="mb-2 text-[11px] tracking-wide text-muted uppercase">
-            批量执行 · {runIDs.length} 台主机
-          </p>
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="选择命令执行记录">
-            {runIDs.map((runID, index) => (
-              <Button
-                key={runID}
-                size="sm"
-                variant={runID === activeRunID ? 'primary' : 'outline'}
-                role="tab"
-                aria-selected={runID === activeRunID}
-                onClick={() => setPreferredRunID(runID)}
-              >
-                执行 {index + 1} · {runID.slice(0, 8)}
-              </Button>
-            ))}
-          </div>
+          <p className="text-xs text-muted">批量执行 · {runIDs.length} 台主机</p>
+          <Tabs
+            aria-label="选择命令执行记录"
+            value={activeRunID}
+            onChange={setPreferredRunID}
+            items={runIDs.map((runID, index) => ({
+              value: runID,
+              label: `执行 ${index + 1} · ${runID.slice(0, 8)}`,
+            }))}
+          />
         </div>
       )}
       <CommandRunDetail id={activeRunID} audit={item} />
@@ -356,99 +295,99 @@ export function ActivityPage() {
    */
   const broken = status === 'error'
 
+  const stats = (() => {
+    const list = audit.data ?? []
+    if (list.length === 0) return null
+    const outcome = (row: Audit) => row.Outcome || (row.OK ? 'ok' : 'failed')
+    const ok = list.filter((row) => outcome(row) === 'ok').length
+    const denied = list.filter((row) => outcome(row) === 'denied').length
+    const avg = Math.round(list.reduce((sum, row) => sum + row.DurationMS, 0) / list.length)
+    const hostsTouched = new Set(list.filter((row) => row.Host.Valid).map((row) => row.Host.String)).size
+    return (
+      <StatRow
+        items={[
+          { label: '最近调用', value: list.length, hint: filtered ? '当前筛选结果' : '最近 100 条' },
+          {
+            label: '成功率',
+            value: `${Math.round((ok / list.length) * 100)}%`,
+            hint: `${list.length - ok - denied} 次失败`,
+            tone: ok / list.length >= 0.9 ? 'default' : 'warning',
+          },
+          { label: '策略拒绝', value: denied, hint: '命中命令策略或权限', tone: denied ? 'warning' : 'default' },
+          { label: '平均耗时', value: avg >= 1000 ? `${(avg / 1000).toFixed(1)} s` : `${avg} ms`, hint: '单次工具调用' },
+          { label: '涉及主机', value: hostsTouched, hint: `${new Set(list.map((row) => row.Tool)).size} 种工具` },
+        ]}
+      />
+    )
+  })()
+
   return (
-    <PageTransition>
+    // xl 起整页固定为一屏高：事件与审计都是「持续刷新的流」，各自内部滚动比把页面拉成几千像素更好用
+    <div className="xl:flex xl:h-shell xl:min-h-[640px] xl:flex-col">
       <PageHeader title="活动与审计" subtitle="实时事件、每次工具调用及关联的命令输出" />
+      {stats}
 
-      {(audit.data?.length ?? 0) > 0 && (() => {
-        const list = audit.data ?? []
-        const outcome = (row: (typeof list)[number]) => row.Outcome || (row.OK ? 'ok' : 'failed')
-        const ok = list.filter((row) => outcome(row) === 'ok').length
-        const denied = list.filter((row) => outcome(row) === 'denied').length
-        const avg = Math.round(list.reduce((sum, row) => sum + row.DurationMS, 0) / list.length)
-        const hostsTouched = new Set(list.filter((row) => row.Host.Valid).map((row) => row.Host.String)).size
-        return (
-          <StatStrip
-            items={[
-              { label: '最近调用', value: list.length, hint: filtered ? '当前筛选结果' : '最近 100 条', icon: <Lightning size={18} weight="duotone" />, tone: '#14b8a6' },
-              { label: '成功率', value: `${Math.round((ok / list.length) * 100)}%`, hint: `${list.length - ok - denied} 次失败`, icon: <CheckCircle size={18} weight="duotone" />, tone: ok / list.length >= 0.9 ? '#22c55e' : '#f59e0b' },
-              { label: '策略拒绝', value: denied, hint: '命中命令策略或权限', icon: <ShieldWarning size={18} weight="duotone" />, tone: denied ? '#f59e0b' : '#94a3b8' },
-              { label: '平均耗时', value: avg >= 1000 ? `${(avg / 1000).toFixed(1)} s` : `${avg} ms`, hint: '单次工具调用', icon: <Timer size={18} weight="duotone" />, tone: '#6366f1' },
-              { label: '涉及主机', value: hostsTouched, hint: `${new Set(list.map((row) => row.Tool)).size} 种工具`, icon: <HardDrives size={18} weight="duotone" />, tone: '#0ea5e9' },
-            ]}
+      <PanelGrid className="xl:min-h-0 xl:flex-1 xl:grid-cols-[2fr_3fr]">
+        <Panel flush className="flex max-h-[60dvh] min-h-0 flex-col xl:max-h-none">
+          <PanelHeader
+            title="实时事件"
+            actions={
+              <>
+                <Badge appearance="plain" variant={broken ? 'danger' : 'success'} dot>
+                  {broken ? '已断开' : '监听中'}
+                </Badge>
+                {events.length > 0 && <span className="text-xs text-muted">{events.length} 条</span>}
+              </>
+            }
           />
-        )
-      })()}
-
-      {/* 两栏在 xl 起固定为一屏高：事件与审计都是「持续刷新的流」，各自内部滚动比把页面拉成几千像素更好用 */}
-      <div className="grid gap-4 xl:h-[calc(100dvh-11.5rem)] xl:min-h-[520px] xl:grid-cols-[2fr_3fr]">
-        <Card className="flex max-h-[60dvh] min-h-0 min-w-0 flex-col xl:max-h-none">
-          <CardHeader>
-            <CardTitle>实时事件</CardTitle>
-            <span
-              className={cn(
-                'flex items-center gap-1.5 text-[12px]',
-                broken ? 'text-danger' : 'text-success',
-              )}
-            >
-              <Dot pulse={!broken} />
-              {broken ? '已断开' : '监听中'}
-              {events.length > 0 && (
-                <span className="text-muted tabular-nums">· {events.length} 条</span>
-              )}
-            </span>
-          </CardHeader>
-          <CardContent className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-            {events.length === 0 ? (
-              <EmptyState
-                className="m-auto [&_p]:text-balance"
-                icon={<Broadcast size={22} />}
-                title="等待事件…"
-                description="工具调用与后台任务状态会在发生的瞬间推送到这里。"
-              />
-            ) : (
+          {events.length === 0 ? (
+            <EmptyState
+              className="flex-1"
+              icon={<Broadcast />}
+              title="等待事件…"
+              description="工具调用与后台任务状态会在发生的瞬间推送到这里。"
+            />
+          ) : (
+            <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
               <AnimatePresence initial={false}>
                 {events.map((event) => (
-                  <motion.article
+                  <motion.li
                     key={event.id}
-                    className="shrink-0 rounded-[8px] bg-surface-2 px-3 py-2.5"
-                    initial={reduceMotion ? false : { opacity: 0, y: -6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className="px-4 py-2.5"
+                    initial={reduceMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.12, ease: 'easeOut' }}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <Badge appearance="outline" className="font-mono">
                         {event.type}
                       </Badge>
-                      <time
-                        dateTime={new Date(event.ts).toISOString()}
-                        className="text-[12px] text-muted tabular-nums"
-                      >
+                      <time dateTime={new Date(event.ts).toISOString()} className="text-xs text-muted">
                         {clock(event.ts)}
                       </time>
                     </div>
-                    {/*
-                      tool_call 与 command_* 展示人能直接阅读的摘要和输出；未知事件才回退 JSON。
-                    */}
+                    {/* tool_call 与 command_* 展示人能直接阅读的摘要和输出；未知事件才回退 JSON */}
                     <EventPayload event={event} />
-                  </motion.article>
+                  </motion.li>
                 ))}
               </AnimatePresence>
-            )}
-          </CardContent>
-        </Card>
+            </ul>
+          )}
+        </Panel>
 
-        <Card className="flex max-h-[60dvh] min-h-0 min-w-0 flex-col xl:max-h-none">
-          <CardHeader>
-            <CardTitle>审计与命令记录</CardTitle>
-            {audit.data && audit.data.length > 0 && (
-              <span className="text-[12px] text-muted tabular-nums">
-                {filtered ? `筛选出 ${rows.length} 条` : `最近 ${rows.length} 条`}
-              </span>
-            )}
-          </CardHeader>
+        <Panel flush className="flex max-h-[60dvh] min-h-0 flex-col xl:max-h-none">
+          <PanelHeader
+            title="审计与命令记录"
+            actions={
+              audit.data && audit.data.length > 0 ? (
+                <span className="text-xs text-muted">
+                  {filtered ? `筛选出 ${rows.length} 条` : `最近 ${rows.length} 条`}
+                </span>
+              ) : undefined
+            }
+          />
           {/* 工具/令牌/主机支持多选 + 搜索；结果为成功/失败/策略拒绝三个值，单选下拉；改动即查，不设「查询」按钮 */}
-          <div className="grid grid-cols-2 gap-2 border-b border-border p-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 border-b border-border px-4 py-2 lg:grid-cols-4">
             <div className="col-span-2 lg:col-span-4">
               <label htmlFor="audit-filter-query" className="sr-only">
                 搜索命令或参数
@@ -513,48 +452,44 @@ export function ActivityPage() {
               ]}
             />
           </div>
-          <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-            <DataTable
-              stickyHeader
-              // 固定布局：审计数据持续刷新，auto 布局下列宽随内容跳动、长命令会把时间/结果列挤变形；
-              // 固定后列宽稳定，超长内容只在各自单元格内截断
-              fixedLayout
-              // 表格自身即滚动容器（overflow-x-auto 会让 y 轴一并变成 auto）；窄屏收紧单元格内边距，
-              // 让「时间」列不用被砍掉也能塞下四列
-              className={cn(
-                'min-h-0 flex-1 transition-opacity duration-150 [&_td]:px-3 [&_th]:px-3 sm:[&_td]:px-4 sm:[&_th]:px-4',
-                audit.isPlaceholderData && 'opacity-60',
-              )}
-              columns={auditColumns}
-              rows={rows}
-              rowKey={(item) => item.ID}
-              loading={audit.isLoading}
-              onRowClick={setSelected}
-              empty={
-                filtered ? (
-                  <EmptyState
-                    className="[&_p]:text-balance"
-                    icon={<Pulse size={22} />}
-                    title="没有匹配的审计记录"
-                    description={
-                      needle
-                        ? '当前已加载的记录里没有匹配的命令或参数，调整关键词再试。'
-                        : '当前筛选条件下暂无记录，调整条件再试。'
-                    }
-                  />
-                ) : (
-                  <EmptyState
-                    className="[&_p]:text-balance"
-                    icon={<Pulse size={22} />}
-                    title="暂无审计记录"
-                    description="Agent 通过 MCP 网关调用工具后，每一次调用都会记录在这里。点开一行可看完整命令和参数。"
-                  />
-                )
-              }
-            />
-          </CardContent>
-        </Card>
-      </div>
+          <DataTable
+            inset
+            stickyHeader
+            // 固定布局：审计数据持续刷新，auto 布局下列宽随内容跳动、长命令会把时间/结果列挤变形；
+            // 固定后列宽稳定，超长内容只在各自单元格内截断
+            fixedLayout
+            // 表格自身即滚动容器（overflow-x-auto 会让 y 轴一并变成 auto）
+            className={cn(
+              'min-h-0 flex-1 transition-opacity duration-150',
+              audit.isPlaceholderData && 'opacity-60',
+            )}
+            columns={auditColumns}
+            rows={rows}
+            rowKey={(item) => item.ID}
+            loading={audit.isLoading}
+            onRowClick={setSelected}
+            empty={
+              filtered ? (
+                <EmptyState
+                  icon={<Pulse />}
+                  title="没有匹配的审计记录"
+                  description={
+                    needle
+                      ? '当前已加载的记录里没有匹配的命令或参数，调整关键词再试。'
+                      : '当前筛选条件下暂无记录，调整条件再试。'
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<Pulse />}
+                  title="暂无审计记录"
+                  description="Agent 通过 MCP 网关调用工具后，每一次调用都会记录在这里。点开一行可看完整命令和参数。"
+                />
+              )
+            }
+          />
+        </Panel>
+      </PanelGrid>
 
       <Sheet
         open={selected != null}
@@ -567,7 +502,7 @@ export function ActivityPage() {
           selected ? (
             <div>
               <p className="truncate text-sm font-semibold text-text">{selected.Tool}</p>
-              <p className="mt-0.5 truncate text-[12px] text-muted">
+              <p className="mt-0.5 truncate text-xs text-muted">
                 {clock(selected.Ts)}
                 {selected.Host?.Valid ? ` · ${selected.Host.String}` : ''}
               </p>
@@ -575,8 +510,8 @@ export function ActivityPage() {
           ) : undefined
         }
       >
-        <div className="p-4 sm:p-5">{selected ? <AuditSheetContent item={selected} /> : null}</div>
+        <div className="p-4">{selected ? <AuditSheetContent item={selected} /> : null}</div>
       </Sheet>
-    </PageTransition>
+    </div>
   )
 }
