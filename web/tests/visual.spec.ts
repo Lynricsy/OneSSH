@@ -45,6 +45,15 @@ const MIGRATED = new Set<string>([
   'state-host-dialog',
   'state-command-palette',
   'state-mobile-drawer',
+  'settings-security',
+  'settings-sessions',
+  'settings-logins',
+  'settings-prefs',
+  'settings-runtime',
+  'settings-about',
+  'login',
+  'oauth',
+  'not-found',
   // 迁移中自查：VISUAL_MIGRATED=hosts,keys 临时把这些路由纳入断言，不必改本文件
   ...(process.env.VISUAL_MIGRATED ?? '').split(',').filter(Boolean),
 ])
