@@ -40,7 +40,14 @@ const COMBOS = [
 ] as const
 
 /** 已迁移到新设计的路由名（含状态截图名）；Step 11 删除，届时对全部路由断言 */
-const MIGRATED = new Set<string>(['ui', 'state-host-dialog', 'state-command-palette', 'state-mobile-drawer'])
+const MIGRATED = new Set<string>([
+  'ui',
+  'state-host-dialog',
+  'state-command-palette',
+  'state-mobile-drawer',
+  // 迁移中自查：VISUAL_MIGRATED=hosts,keys 临时把这些路由纳入断言，不必改本文件
+  ...(process.env.VISUAL_MIGRATED ?? '').split(',').filter(Boolean),
+])
 
 test.describe.configure({ mode: 'parallel' })
 

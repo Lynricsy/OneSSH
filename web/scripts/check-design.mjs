@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 设计守卫：扫描 src/**/*.{ts,tsx}，禁止脱离设计令牌的写法。
-// 用法：node scripts/check-design.mjs [--list-legacy]
+// 用法：node scripts/check-design.mjs [--list-legacy] [--files src/a.tsx,src/b.tsx]
+// --files：只检查列出的文件（无视 LEGACY），迁移某几页时用来自查
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -162,6 +163,15 @@ for (const full of files) {
 if (process.argv.includes('--list-legacy')) {
   for (const file of [...hitFiles].sort()) console.log(file)
   process.exit(0)
+}
+
+const filesArg = process.argv.indexOf('--files')
+if (filesArg > 0) {
+  const only = new Set((process.argv[filesArg + 1] ?? '').split(',').map((f) => f.trim().replace(/^(web\/)?src\//, '')))
+  const hits = violations.filter((v) => only.has(v.file))
+  for (const v of hits) console.log(`src/${v.file}:${v.line} ${v.rule} ${v.desc}  ${v.hit}`)
+  console.log(`design guard (--files): ${hits.length} violations in ${only.size} files`)
+  process.exit(hits.length ? 1 : 0)
 }
 
 const legacy = new Set(LEGACY)
