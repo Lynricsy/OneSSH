@@ -79,8 +79,8 @@ export function CommandPolicyFields({
           )}
 
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-            <Badge variant="outline">拒绝 {denyCount} 条</Badge>
-            {value.mode === 'allow' && <Badge variant="outline">白名单 {allowCount} 条</Badge>}
+            <Badge appearance="outline">拒绝 {denyCount} 条</Badge>
+            {value.mode === 'allow' && <Badge appearance="outline">白名单 {allowCount} 条</Badge>}
             {value.mode === 'deny' && denyCount === 0 && (
               <span className="text-warning">deny 没有规则时等同于 off</span>
             )}

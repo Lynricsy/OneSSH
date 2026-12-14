@@ -13,7 +13,7 @@ import { Switch } from '@/components/ui/switch'
 /** 由环境变量设置的项：显示变量名，提示只能改环境变量后重启 */
 function EnvLock({ env }: { env: string }) {
   return (
-    <Badge variant="outline" title="由环境变量设置：修改环境变量并重启后生效" className="gap-1 font-mono">
+    <Badge appearance="outline" title="由环境变量设置：修改环境变量并重启后生效" className="gap-1 font-mono">
       <LockKey size={11} />
       {env}
     </Badge>

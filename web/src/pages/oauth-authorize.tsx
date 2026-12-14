@@ -344,8 +344,9 @@ export function OAuthAuthorizePage() {
                               ? 'success'
                               : callback.tone === 'warning'
                                 ? 'warning'
-                                : 'outline'
+                                : 'default'
                           }
+                          appearance={callback.tone === 'success' || callback.tone === 'warning' ? 'soft' : 'outline'}
                           className="self-start"
                         >
                           {callback.tone === 'success' ? (

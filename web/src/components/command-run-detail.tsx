@@ -35,7 +35,7 @@ function RunStatus({ status }: { status: CommandRunStatus }) {
     case 'timeout':
       return <Badge variant="warning">已超时</Badge>
     case 'cancelled':
-      return <Badge variant="outline">已取消</Badge>
+      return <Badge appearance="outline">已取消</Badge>
     case 'lost':
       return <Badge variant="warning">已失联</Badge>
   }

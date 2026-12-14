@@ -93,7 +93,7 @@ function TokenPermissions({ token, hosts }: { token: Token; hosts: Host[] | unde
       {scope}
       {token.manage_hosts && <Badge variant="warning">管理主机</Badge>}
       {disabled.length > 0 && (
-        <Badge variant="outline" title={`禁用工具组：${disabled.join('、')}`}>
+        <Badge appearance="outline" title={`禁用工具组：${disabled.join('、')}`}>
           禁用 {disabled.length} 组
         </Badge>
       )}

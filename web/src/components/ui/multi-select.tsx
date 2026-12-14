@@ -1,9 +1,11 @@
-import * as CheckboxPrimitive from '@radix-ui/react-checkbox'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { CaretDown, Check, MagnifyingGlass, Plus } from '@phosphor-icons/react'
+import { CaretDown, MagnifyingGlass, Plus } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { cn } from '@/lib/cn'
 import { Badge } from './badge'
+import { Button } from './button'
+import { Checkbox } from './checkbox'
+import { Input, inputClass } from './input'
 
 export type MultiSelectOption<T extends string | number> = { value: T; label: string }
 
@@ -17,7 +19,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return (
     <>
       {text.slice(0, i)}
-      <mark className="rounded-[2px] bg-accent-soft px-px text-accent">
+      <mark className="rounded-sm bg-accent-soft px-px text-accent">
         {text.slice(i, i + query.length)}
       </mark>
       {text.slice(i + query.length)}
@@ -112,25 +114,24 @@ export function MultiSelect<T extends string | number>({
           }
         }}
         className={cn(
-          'flex h-9 w-full items-center justify-between gap-2 overflow-hidden rounded-[8px] border bg-surface px-3 text-sm',
-          'transition-colors duration-150 hover:border-border-strong',
-          'focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none',
-          invalid ? 'border-danger' : 'border-border',
+          inputClass,
+          'flex items-center justify-between gap-2 overflow-hidden text-left',
+          invalid ? 'border-danger' : 'border-border-strong',
         )}
       >
         {value.length === 0 ? (
-          <span className="min-w-0 flex-1 truncate text-muted">{placeholder}</span>
+          <span className="min-w-0 flex-1 truncate text-faint">{placeholder}</span>
         ) : (
           // flex-1 + overflow-hidden 把 chips 约束在 caret 左侧；chip 允许收缩截断，
           // 否则两个长名字会越过 caret 被 overflow 裁掉（看起来像被下拉图标遮住）
           <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {shown.map((v) => (
-              <Badge key={String(v)} variant="accent" className="min-w-0 max-w-36">
+              <Badge key={String(v)} className="min-w-0 max-w-36">
                 <span className="truncate">{labelOf(v)}</span>
               </Badge>
             ))}
             {rest > 0 && (
-              <Badge variant="default" className="shrink-0">
+              <Badge className="shrink-0">
                 +{rest}
               </Badge>
             )}
@@ -141,13 +142,13 @@ export function MultiSelect<T extends string | number>({
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
           align="start"
-          sideOffset={6}
-          className="z-50 flex max-h-72 w-[var(--radix-popover-trigger-width)] min-w-56 flex-col overflow-hidden rounded-[12px] border border-border bg-surface shadow-pop"
+          sideOffset={4}
+          className="z-50 flex max-h-72 w-[var(--radix-popover-trigger-width)] min-w-56 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-pop"
         >
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <MagnifyingGlass size={14} className="shrink-0 text-faint" />
-            <input
+          <div className="border-b border-border p-1.5">
+            <Input
               autoFocus
+              prefix={<MagnifyingGlass />}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -163,12 +164,12 @@ export function MultiSelect<T extends string | number>({
                 }
               }}
               placeholder={searchPlaceholder}
-              className="w-full bg-transparent text-[13px] text-text outline-none placeholder:text-faint"
+              className="h-7"
             />
           </div>
           <div className="flex-1 overflow-y-auto p-1">
             {visible.length === 0 && (
-              <p className="px-3 py-2 text-[13px] text-muted">
+              <p className="px-2 py-1.5 text-sm text-muted">
                 {q ? `没有匹配「${q}」的选项` : emptyText}
               </p>
             )}
@@ -179,22 +180,15 @@ export function MultiSelect<T extends string | number>({
                 <label
                   key={String(o.value)}
                   className={cn(
-                    'flex items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-sm text-text',
-                    disabled
-                      ? 'cursor-not-allowed opacity-50'
-                      : 'cursor-pointer hover:bg-surface-2',
+                    'flex h-8 items-center gap-2 rounded-md px-2 text-sm text-text',
+                    disabled ? 'cursor-not-allowed opacity-50' : 'cursor-default hover:bg-surface-2',
                   )}
                 >
-                  <CheckboxPrimitive.Root
+                  <Checkbox
                     checked={value.includes(o.value)}
                     disabled={disabled}
                     onCheckedChange={() => toggle(o.value)}
-                    className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-border-strong data-[state=checked]:border-accent data-[state=checked]:bg-accent"
-                  >
-                    <CheckboxPrimitive.Indicator>
-                      <Check size={11} weight="bold" className="text-accent-fg" />
-                    </CheckboxPrimitive.Indicator>
-                  </CheckboxPrimitive.Root>
+                  />
                   <span className="truncate">
                     <Highlight text={o.label} query={q} />
                   </span>
@@ -203,28 +197,20 @@ export function MultiSelect<T extends string | number>({
             })}
             {canCreate && (
               // 创建行与选项行同款排版，只把前置的 checkbox 换成 Plus，行为差异一眼可辨
-              <button
-                type="button"
-                onClick={create}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left text-sm text-text hover:bg-surface-2"
-              >
+              <Button type="button" variant="ghost" size="sm" onClick={create} className="h-8 w-full justify-start gap-2 px-2 text-sm text-text">
                 <Plus size={14} className="shrink-0 text-accent" />
                 <span className="truncate">{createText(q)}</span>
-              </button>
+              </Button>
             )}
           </div>
           {value.length > 0 && (
-            <div className="flex items-center justify-between border-t border-border px-3 py-1.5">
-              <span className="text-[12px] text-muted tabular-nums">
+            <div className="flex items-center justify-between border-t border-border py-1 pr-1 pl-3">
+              <span className="text-xs text-muted">
                 已选 {value.length} 项{maxSelected != null && ` · 最多 ${maxSelected} 项`}
               </span>
-              <button
-                type="button"
-                onClick={() => onChange([])}
-                className="cursor-pointer text-[12px] text-muted transition-colors hover:text-danger"
-              >
+              <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])} className="hover:text-danger">
                 清空
-              </button>
+              </Button>
             </div>
           )}
         </PopoverPrimitive.Content>

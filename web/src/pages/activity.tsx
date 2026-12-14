@@ -417,7 +417,7 @@ export function ActivityPage() {
                     transition={{ duration: 0.18, ease: 'easeOut' }}
                   >
                     <div className="flex items-center justify-between gap-3">
-                      <Badge variant="outline" className="font-mono">
+                      <Badge appearance="outline" className="font-mono">
                         {event.type}
                       </Badge>
                       <time

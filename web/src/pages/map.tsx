@@ -105,10 +105,10 @@ function localTime(timezone: string, now: Date) {
 
 const fmtKm = (km?: number) => (km == null ? '—' : km >= 1000 ? `${(km / 1000).toFixed(1)} 千公里` : `${Math.round(km)} 公里`)
 
-const SOURCE_BADGE: Record<GeoInfo['source'], { label: string; variant: 'accent' | 'default' | 'warning' | 'outline' }> = {
+const SOURCE_BADGE: Record<GeoInfo['source'], { label: string; variant: 'accent' | 'default' | 'warning'; appearance?: 'outline' }> = {
   auto: { label: '自动定位', variant: 'accent' },
   manual: { label: '手动标注', variant: 'default' },
-  private: { label: '内网地址', variant: 'outline' },
+  private: { label: '内网地址', variant: 'default', appearance: 'outline' },
   unresolved: { label: '未定位', variant: 'warning' },
   origin: { label: '网关', variant: 'default' },
 }
@@ -216,7 +216,7 @@ export function MapPage() {
         <div className="min-w-0">
           <p className="flex items-center gap-2 truncate font-medium text-text">
             {info.host}
-            {info.archived && <Badge variant="outline">已归档</Badge>}
+            {info.archived && <Badge appearance="outline">已归档</Badge>}
           </p>
           <p className="truncate font-mono text-[12px] text-muted">{info.ip || info.addr}</p>
         </div>
@@ -279,7 +279,9 @@ export function MapPage() {
       className: 'w-[100px]',
       render: (info) => (
         <span title={info.error}>
-          <Badge variant={SOURCE_BADGE[info.source].variant}>{SOURCE_BADGE[info.source].label}</Badge>
+          <Badge variant={SOURCE_BADGE[info.source].variant} appearance={SOURCE_BADGE[info.source].appearance}>
+            {SOURCE_BADGE[info.source].label}
+          </Badge>
         </span>
       ),
     },

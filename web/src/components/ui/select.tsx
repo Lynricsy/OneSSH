@@ -1,6 +1,7 @@
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { CaretDown, Check } from '@phosphor-icons/react'
 import { cn } from '@/lib/cn'
+import { inputClass } from './input'
 
 export type SelectOption<T extends string | number> = { value: T; label: string }
 
@@ -38,39 +39,37 @@ export function Select<T extends string | number>({
         id={id}
         aria-invalid={invalid || undefined}
         className={cn(
-          'inline-flex h-9 w-full items-center justify-between gap-2 rounded-[8px] border bg-surface px-3 text-sm text-text',
-          'transition-colors duration-150 hover:border-border-strong',
-          'focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none',
-          'disabled:cursor-not-allowed disabled:opacity-60 data-[placeholder]:text-muted',
-          invalid ? 'border-danger' : 'border-border',
+          inputClass,
+          'inline-flex items-center justify-between gap-2 text-left data-[placeholder]:text-faint [&>span:first-child]:truncate',
+          invalid ? 'border-danger' : 'border-border-strong',
           className,
         )}
       >
         <SelectPrimitive.Value placeholder={placeholder} />
         <SelectPrimitive.Icon>
-          <CaretDown size={14} className="text-muted" />
+          <CaretDown size={14} className="shrink-0 text-muted" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
           position="popper"
-          sideOffset={6}
-          className="z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[12px] border border-border bg-surface p-1 shadow-pop"
+          sideOffset={4}
+          className="z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-pop"
         >
           <SelectPrimitive.Viewport>
             {options.map((o) => (
               <SelectPrimitive.Item
                 key={String(o.value)}
                 value={String(o.value)}
-                className="relative flex cursor-pointer items-center rounded-[8px] py-1.5 pr-8 pl-3 text-sm text-text select-none data-[highlighted]:bg-surface-2 data-[highlighted]:outline-none"
+                className="relative flex h-8 cursor-default items-center rounded-md pr-8 pl-2 text-sm text-text outline-none select-none data-[highlighted]:bg-surface-2"
               >
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
-                <SelectPrimitive.ItemIndicator className="absolute right-2.5">
+                <SelectPrimitive.ItemIndicator className="absolute right-2">
                   <Check size={14} className="text-accent" />
                 </SelectPrimitive.ItemIndicator>
               </SelectPrimitive.Item>
             ))}
-            {options.length === 0 && <p className="px-3 py-2 text-[13px] text-muted">暂无选项</p>}
+            {options.length === 0 && <p className="px-2 py-1.5 text-sm text-muted">暂无选项</p>}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>

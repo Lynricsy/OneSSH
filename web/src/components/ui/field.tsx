@@ -31,9 +31,9 @@ export function Field({
       </Label>
       {children(id)}
       {error ? (
-        <p className="text-[12px] text-danger">{error}</p>
+        <p className="text-xs text-danger">{error}</p>
       ) : hint ? (
-        <p className="text-[12px] text-muted">{hint}</p>
+        <p className="text-xs text-muted">{hint}</p>
       ) : null}
     </div>
   )

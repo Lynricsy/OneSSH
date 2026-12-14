@@ -59,7 +59,7 @@ function JobBadge({ status, refreshError }: { status: string; refreshError?: str
     )
   const label = status === 'exited' ? '已退出' : status === 'killed' ? '已终止' : status
   return (
-    <Badge variant="outline" title={status}>
+    <Badge appearance="outline" title={status}>
       {label}
     </Badge>
   )

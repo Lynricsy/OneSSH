@@ -301,7 +301,7 @@ function SessionsTab() {
                   {ua.browser}
                   {ua.os && ` · ${ua.os}`}
                   {s.current && <Badge variant="accent">当前设备</Badge>}
-                  {s.remember && <Badge variant="outline">记住 30 天</Badge>}
+                  {s.remember && <Badge appearance="outline">记住 30 天</Badge>}
                 </p>
                 <p className="mt-0.5 text-[12px] text-muted">
                   <span className="font-mono">{s.ip}</span> · 登录于 {fmt(s.created_at)} · 最近活动 {ago(s.last_seen)} · {fmt(s.expires_at)} 过期

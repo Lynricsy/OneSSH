@@ -177,7 +177,7 @@ export function FileEditor({ target, onClose, onSaved }: { target: EditorTarget;
               </p>
             </div>
             <Select className="h-8 w-36 text-[12px]" value={language} onChange={setLanguage} options={LANGUAGES} />
-            <Button size="sm" variant={wrap ? 'secondary' : 'ghost'} onClick={() => setWrap((w) => !w)} title="自动换行">
+            <Button size="sm" variant={wrap ? 'outline' : 'ghost'} onClick={() => setWrap((w) => !w)} title="自动换行">
               <TextAlignLeft size={15} />
               换行
             </Button>

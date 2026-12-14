@@ -37,7 +37,7 @@ const VERACITY_LABEL: Record<string, string> = {
 function BankBadge({ memory }: { memory: MemoryRow }) {
   if (memory.host_id == null) return <Badge variant="accent">全局</Badge>
   return (
-    <Badge variant="outline" title={`主机 #${memory.host_id}`}>
+    <Badge appearance="outline" title={`主机 #${memory.host_id}`}>
       {memory.host_name ?? `#${memory.host_id}`}
     </Badge>
   )
