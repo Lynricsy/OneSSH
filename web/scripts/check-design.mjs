@@ -13,18 +13,10 @@ const srcDir = join(root, 'src')
 const LEGACY = [
   'app.tsx',
   'components/copyable-block.tsx',
-  'components/files/context-menu.tsx',
-  'components/files/file-dialogs.tsx',
-  'components/files/file-pane.tsx',
-  'components/files/file-viewer.tsx',
-  'components/files/transfer-queue.tsx',
   'components/ui/card.tsx',
   'components/ui/stat-card.tsx',
   'components/ui/stat-strip.tsx',
-  'lib/file-types.ts',
   'lib/use-locations.ts',
-  'pages/files.tsx',
-  'pages/terminal.tsx',
 ]
 
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black'

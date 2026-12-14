@@ -55,70 +55,77 @@ export function kindOf(name: string, directory = false): FileKind {
 export const isExtractable = (name: string) => EXTRACTABLE.has(ext(name))
 
 // 用 Map 而不是普通对象：扩展名来自用户文件名，`x.constructor` 之类不能命中原型链上的属性
-const ICONS = new Map<string, { icon: Icon; color: string }>(Object.entries({
-  js: { icon: FileJs, color: '#eab308' },
-  mjs: { icon: FileJs, color: '#eab308' },
-  cjs: { icon: FileJs, color: '#eab308' },
-  jsx: { icon: FileJs, color: '#38bdf8' },
-  ts: { icon: FileTs, color: '#3b82f6' },
-  tsx: { icon: FileTs, color: '#38bdf8' },
-  py: { icon: FilePy, color: '#3b82f6' },
-  html: { icon: FileHtml, color: '#f97316' },
-  htm: { icon: FileHtml, color: '#f97316' },
-  css: { icon: FileCss, color: '#8b5cf6' },
-  scss: { icon: FileCss, color: '#ec4899' },
-  sql: { icon: FileSql, color: '#0ea5e9' },
-  md: { icon: FileText, color: '#64748b' },
-  txt: { icon: FileText, color: '#64748b' },
-  log: { icon: FileText, color: '#94a3b8' },
-  pdf: { icon: FilePdf, color: '#ef4444' },
-  doc: { icon: FileDoc, color: '#2563eb' },
-  docx: { icon: FileDoc, color: '#2563eb' },
-  xls: { icon: FileXls, color: '#16a34a' },
-  xlsx: { icon: FileXls, color: '#16a34a' },
-  csv: { icon: FileXls, color: '#16a34a' },
-  sh: { icon: TerminalWindow, color: '#22c55e' },
-  bash: { icon: TerminalWindow, color: '#22c55e' },
-  zsh: { icon: TerminalWindow, color: '#22c55e' },
-  conf: { icon: Gear, color: '#64748b' },
-  cfg: { icon: Gear, color: '#64748b' },
-  ini: { icon: Gear, color: '#64748b' },
-  toml: { icon: Gear, color: '#64748b' },
-  yml: { icon: Gear, color: '#a855f7' },
-  yaml: { icon: Gear, color: '#a855f7' },
-  json: { icon: FileCode, color: '#eab308' },
-  go: { icon: FileCode, color: '#06b6d4' },
-  rs: { icon: FileCode, color: '#f97316' },
-  java: { icon: FileCode, color: '#ef4444' },
-  php: { icon: FileCode, color: '#6366f1' },
-  key: { icon: FileLock, color: '#f59e0b' },
-  pem: { icon: FileLock, color: '#f59e0b' },
-  pub: { icon: FileLock, color: '#f59e0b' },
+const ICONS = new Map<string, Icon>(Object.entries({
+  js: FileJs,
+  mjs: FileJs,
+  cjs: FileJs,
+  jsx: FileJs,
+  ts: FileTs,
+  tsx: FileTs,
+  py: FilePy,
+  html: FileHtml,
+  htm: FileHtml,
+  css: FileCss,
+  scss: FileCss,
+  sql: FileSql,
+  md: FileText,
+  txt: FileText,
+  log: FileText,
+  pdf: FilePdf,
+  doc: FileDoc,
+  docx: FileDoc,
+  xls: FileXls,
+  xlsx: FileXls,
+  csv: FileXls,
+  sh: TerminalWindow,
+  bash: TerminalWindow,
+  zsh: TerminalWindow,
+  conf: Gear,
+  cfg: Gear,
+  ini: Gear,
+  toml: Gear,
+  yml: Gear,
+  yaml: Gear,
+  json: FileCode,
+  go: FileCode,
+  rs: FileCode,
+  java: FileCode,
+  php: FileCode,
+  key: FileLock,
+  pem: FileLock,
+  pub: FileLock,
 }))
 
-export function iconOf(name: string, directory: boolean, symlink = false): { icon: Icon; color: string } {
+/** 需要提醒注意的文件（密钥类）：与压缩包同用警告色 */
+const SENSITIVE = new Set(['key', 'pem', 'pub'])
+
+/**
+ * 文件图标与语义色：目录强调色、符号链接信息色、压缩包与密钥警告色，其余中性。
+ * 颜色以类名给出，跟随主题令牌。
+ */
+export function iconOf(name: string, directory: boolean, symlink = false): { icon: Icon; className: string } {
   if (directory) {
-    if (/^(home|root)$/.test(name)) return { icon: FolderSimpleUser, color: '#f59e0b' }
-    return { icon: Folder, color: symlink ? '#38bdf8' : '#f59e0b' }
+    const icon = /^(home|root)$/.test(name) ? FolderSimpleUser : Folder
+    return { icon, className: symlink ? 'text-info' : 'text-accent' }
   }
-  if (symlink) return { icon: LinkSimple, color: '#38bdf8' }
+  if (symlink) return { icon: LinkSimple, className: 'text-info' }
   const e = ext(name)
   const known = ICONS.get(e)
-  if (known) return known
-  if (/^(dockerfile|makefile|\.env.*|\.bashrc|\.profile|\.zshrc|\.gitignore)$/i.test(name)) return { icon: Gear, color: '#64748b' }
+  if (known) return { icon: known, className: SENSITIVE.has(e) ? 'text-warning' : 'text-muted' }
+  if (/^(dockerfile|makefile|\.env.*|\.bashrc|\.profile|\.zshrc|\.gitignore)$/i.test(name)) return { icon: Gear, className: 'text-muted' }
   switch (kindOf(name)) {
     case 'image':
-      return { icon: FileImage, color: '#ec4899' }
+      return { icon: FileImage, className: 'text-muted' }
     case 'video':
-      return { icon: FileVideo, color: '#8b5cf6' }
+      return { icon: FileVideo, className: 'text-muted' }
     case 'audio':
-      return { icon: FileAudio, color: '#14b8a6' }
+      return { icon: FileAudio, className: 'text-muted' }
     case 'archive':
-      return { icon: FileArchive, color: '#a16207' }
+      return { icon: FileArchive, className: 'text-warning' }
     case 'text':
-      return { icon: FileText, color: '#94a3b8' }
+      return { icon: FileText, className: 'text-muted' }
     default:
-      return { icon: File, color: '#94a3b8' }
+      return { icon: File, className: 'text-muted' }
   }
 }
 
