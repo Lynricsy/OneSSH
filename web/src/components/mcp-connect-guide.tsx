@@ -1,17 +1,17 @@
 import { useState } from 'react'
-import { CaretDown, PlugsConnected } from '@phosphor-icons/react'
+import { CaretDown } from '@phosphor-icons/react'
 import { useSystemInfo } from '@/api/account'
-import { CopyableBlock } from '@/components/copyable-block'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { CodeBlock } from '@/components/ui/code-block'
+import { Tabs } from '@/components/ui/tabs'
 import { cn } from '@/lib/cn'
 
 type Client = 'json' | 'claude' | 'codex'
 
-const CLIENTS: Array<{ id: Client; label: string }> = [
-  { id: 'json', label: '通用 JSON' },
-  { id: 'claude', label: 'Claude Code' },
-  { id: 'codex', label: 'Codex' },
+const CLIENTS: Array<{ value: Client; label: string }> = [
+  { value: 'json', label: '通用 JSON' },
+  { value: 'claude', label: 'Claude Code' },
+  { value: 'codex', label: 'Codex' },
 ]
 
 type Snippet = { label: string; value: string }
@@ -58,25 +58,11 @@ export function McpClientSnippets({ token }: { token?: string }) {
   const [client, setClient] = useState<Client>('json')
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="MCP 客户端" className="flex gap-1 rounded-[10px] bg-surface-2 p-1">
-        {CLIENTS.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            role="tab"
-            aria-selected={client === c.id}
-            onClick={() => setClient(c.id)}
-            className={cn(
-              'flex-1 rounded-[8px] px-3 py-1.5 text-[12.5px] font-medium transition-colors',
-              client === c.id ? 'bg-surface text-text shadow-sm' : 'text-muted hover:text-text',
-            )}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
+      <Tabs aria-label="MCP 客户端" value={client} onChange={setClient} items={CLIENTS} />
       {snippets(client, url, token).map((s) => (
-        <CopyableBlock key={s.label} label={s.label} value={s.value} />
+        <CodeBlock key={s.label} label={s.label}>
+          {s.value}
+        </CodeBlock>
       ))}
     </div>
   )
@@ -86,36 +72,25 @@ export function McpClientSnippets({ token }: { token?: string }) {
  * 令牌页顶部的接入说明：端点常驻可复制，各客户端配置按需展开。
  * 没有令牌时默认展开——这正是用户最不知道下一步该做什么的时候。
  */
-export function McpConnectCard({ defaultOpen, className }: { defaultOpen: boolean; className?: string }) {
+export function McpConnect({ defaultOpen }: { defaultOpen: boolean }) {
   const url = useMcpEndpoint()
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <Card className={cn('p-5', className)}>
+    <section className="space-y-3 border-b border-border px-4 py-4 md:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-accent-soft text-accent">
-            <PlugsConnected size={18} weight="duotone" />
-          </span>
-          <div className="min-w-0">
-            <h3 className="text-[14px] font-semibold text-text">接入 MCP 客户端</h3>
-            <p className="mt-0.5 text-[12.5px] text-muted">
-              支持 OAuth 的客户端只需填写下方地址，首次连接时在浏览器里授权，无需创建令牌；不支持 OAuth 的客户端再在本页创建手工令牌。
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h2 className="text-sm font-medium text-text">接入 MCP 客户端</h2>
+          <p className="mt-0.5 text-xs text-muted">
+            支持 OAuth 的客户端只需填写下方地址，首次连接时在浏览器里授权，无需创建令牌；不支持 OAuth 的客户端再在本页创建手工令牌。
+          </p>
         </div>
-        <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Button size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           客户端配置
-          <CaretDown size={14} className={cn('transition-transform', open && 'rotate-180')} />
+          <CaretDown size={14} className={cn('transition-transform duration-100', open && 'rotate-180')} />
         </Button>
       </div>
-      <div className="mt-4">
-        <CopyableBlock label="MCP 地址" value={url} />
-      </div>
-      {open && (
-        <div className="mt-4">
-          <McpClientSnippets />
-        </div>
-      )}
-    </Card>
+      <CodeBlock label="MCP 地址">{url}</CodeBlock>
+      {open && <McpClientSnippets />}
+    </section>
   )
 }

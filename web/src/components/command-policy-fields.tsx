@@ -27,7 +27,7 @@ export function CommandPolicyFields({
   const allowCount = splitRules(value.allow).length
 
   return (
-    <div className="space-y-4 rounded-[10px] border border-border bg-surface-2/60 p-3.5">
+    <div className="space-y-3 rounded-md border border-border bg-bg p-3">
       <Field
         label="命令策略"
         hint="默认 off，与升级前完全一致；deny 只拦命中的模式，allow 是白名单、空白名单全拒。正则只匹配收到的原始命令，不是 shell 沙箱。"
@@ -78,7 +78,7 @@ export function CommandPolicyFields({
             </Field>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <Badge appearance="outline">拒绝 {denyCount} 条</Badge>
             {value.mode === 'allow' && <Badge appearance="outline">白名单 {allowCount} 条</Badge>}
             {value.mode === 'deny' && denyCount === 0 && (

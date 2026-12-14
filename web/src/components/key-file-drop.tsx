@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { CloudArrowUp, FileLock, LockKey, WarningCircle, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import {
   algorithmLabel,
@@ -69,28 +70,25 @@ export function KeyFileDrop({
       <div
         {...dropHandlers}
         className={cn(
-          'flex items-center gap-3 rounded-[10px] border px-3 py-2.5 transition-colors',
-          info.problem ? 'border-danger/40 bg-danger/5' : 'border-accent/40 bg-accent-soft',
-          dragging && 'border-accent',
+          'flex items-center gap-3 rounded-md border px-3 py-2 transition-colors duration-100',
+          info.problem ? 'border-danger bg-danger-soft' : 'border-border bg-surface',
+          dragging && 'border-accent bg-accent-soft',
           className,
         )}
       >
         {picker}
-        <span
-          className={cn(
-            'grid size-9 shrink-0 place-items-center rounded-[8px]',
-            info.problem ? 'bg-danger/12 text-danger' : 'bg-accent/15 text-accent',
-          )}
-        >
-          {info.problem ? <WarningCircle size={18} weight="fill" /> : <FileLock size={18} weight="duotone" />}
-        </span>
+        {info.problem ? (
+          <WarningCircle size={20} className="shrink-0 text-danger" />
+        ) : (
+          <FileLock size={20} className="shrink-0 text-accent" />
+        )}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-[13px] font-medium text-text">{file.fileName}</p>
+          <p className="truncate font-mono text-xs font-medium text-text">{file.fileName}</p>
           {info.problem ? (
-            <p className="mt-0.5 text-[12px] leading-5 text-danger">{info.problem}</p>
+            <p className="mt-0.5 text-xs text-danger">{info.problem}</p>
           ) : (
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
-              <span className="tabular-nums">{formatFileSize(file.size)}</span>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+              <span>{formatFileSize(file.size)}</span>
               {algorithm && (
                 <>
                   <span className="text-faint">·</span>
@@ -100,7 +98,7 @@ export function KeyFileDrop({
               <span className="text-faint">·</span>
               {info.encrypted ? (
                 <span className="inline-flex items-center gap-1 text-warning">
-                  <LockKey size={12} weight="fill" />
+                  <LockKey size={14} />
                   受口令保护
                 </span>
               ) : (
@@ -109,22 +107,13 @@ export function KeyFileDrop({
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          className="shrink-0 rounded-[6px] px-2 py-1 text-[12px] font-medium text-accent transition-colors hover:bg-accent/10"
-        >
+        <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => inputRef.current?.click()}>
           更换
-        </button>
+        </Button>
         {onClear && (
-          <button
-            type="button"
-            aria-label="移除文件"
-            onClick={onClear}
-            className="shrink-0 rounded-[6px] p-1 text-muted transition-colors hover:bg-surface-2 hover:text-text"
-          >
+          <Button type="button" variant="ghost" size="icon-xs" className="shrink-0" aria-label="移除文件" onClick={onClear}>
             <X size={14} />
-          </button>
+          </Button>
         )}
       </div>
     )
@@ -136,21 +125,17 @@ export function KeyFileDrop({
       {...dropHandlers}
       onClick={() => inputRef.current?.click()}
       className={cn(
-        'group relative flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-[12px] border border-dashed px-4 py-6 text-center transition-all duration-200',
-        dragging
-          ? 'scale-[1.01] border-accent bg-accent-soft'
-          : 'border-border-strong bg-surface-2/60 hover:border-accent hover:bg-accent-soft',
+        'flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed px-4 py-5 text-center transition-colors duration-100',
+        dragging ? 'border-accent bg-accent-soft' : 'border-border-strong bg-bg hover:bg-surface-2',
         className,
       )}
     >
       {picker}
-      <span className="grid size-11 place-items-center rounded-full bg-accent/12 text-accent transition-transform duration-200 group-hover:-translate-y-0.5">
-        <CloudArrowUp size={22} weight="duotone" />
-      </span>
-      <span className="text-[13px] font-medium text-text">
+      <CloudArrowUp size={20} className="text-accent" />
+      <span className="text-sm font-medium text-text">
         拖入私钥文件，或 <span className="text-accent">点击选择</span>
       </span>
-      <span className="text-[12px] leading-5 text-muted">
+      <span className="text-xs text-muted">
         支持 OpenSSH / PEM（id_ed25519、id_rsa、*.pem），不超过 64 KiB
       </span>
     </button>

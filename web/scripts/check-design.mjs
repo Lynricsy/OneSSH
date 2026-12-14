@@ -12,21 +12,14 @@ const srcDir = join(root, 'src')
 /** 尚未迁移到新设计的文件：命中规则不计失败；迁移完一个就删一个 */
 const LEGACY = [
   'app.tsx',
-  'components/command-policy-fields.tsx',
   'components/copyable-block.tsx',
-  'components/country-flag.tsx',
   'components/dashboard-geo.tsx',
   'components/files/context-menu.tsx',
   'components/files/file-dialogs.tsx',
   'components/files/file-pane.tsx',
   'components/files/file-viewer.tsx',
   'components/files/transfer-queue.tsx',
-  'components/host-connection.tsx',
   'components/host-profile.tsx',
-  'components/inline-key-upload.tsx',
-  'components/key-file-drop.tsx',
-  'components/location-cell.tsx',
-  'components/mcp-connect-guide.tsx',
   'components/ui/card.tsx',
   'components/ui/stat-card.tsx',
   'components/ui/stat-strip.tsx',
@@ -35,12 +28,9 @@ const LEGACY = [
   'lib/use-locations.ts',
   'pages/dashboard.tsx',
   'pages/files.tsx',
-  'pages/hosts.tsx',
-  'pages/keys.tsx',
   'pages/map.tsx',
   'pages/metrics.tsx',
   'pages/terminal.tsx',
-  'pages/tokens.tsx',
 ]
 
 const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black'

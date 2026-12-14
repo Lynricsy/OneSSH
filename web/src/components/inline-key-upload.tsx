@@ -75,7 +75,7 @@ export function InlineKeyUpload({
   }
 
   return (
-    <div className="space-y-3 rounded-[12px] border border-border bg-surface-2/50 p-3">
+    <div className="space-y-3 rounded-md border border-border bg-bg p-3">
       <KeyFileDrop file={file} onLoad={load} onClear={clear} />
       {file && !file.info.problem && (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -105,15 +105,15 @@ export function InlineKeyUpload({
               />
             </div>
           ) : (
-            <p className="flex items-end pb-2 text-[12px] leading-5 text-muted">
+            <p className="flex items-end pb-2 text-xs text-muted">
               私钥未加口令，可直接导入。
             </p>
           )}
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="inline-flex items-center gap-1.5 text-[12px] text-muted">
-          <ShieldCheck size={14} weight="duotone" className="text-accent" />
+        <p className="inline-flex items-center gap-1.5 text-xs text-muted">
+          <ShieldCheck size={14} className="text-accent" />
           私钥经主密钥加密保存，口令只用于本次解密
         </p>
         <Button

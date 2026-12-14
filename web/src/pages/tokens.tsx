@@ -1,47 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Controller, useForm, type UseFormReturn } from 'react-hook-form'
-import {
-  Check,
-  Copy,
-  Globe,
-  ListChecks,
-  PencilSimple,
-  Plus,
-  Prohibit,
-  ShieldWarning,
-  Ticket,
-  Trash,
-  Warning,
-  WarningCircle,
-} from '@phosphor-icons/react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { Check, Copy, PencilSimple, Plus, Ticket, Trash, WarningCircle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useCreateToken, useDeleteToken, useDeleteTokens, useHosts, useTokens, useToolGroups, useUpdateToken } from '@/api/queries'
 import type { Host, Token, TokenPayload, ToolGroup } from '@/api/types'
 import { CommandPolicyFields } from '@/components/command-policy-fields'
+import { Alert } from '@/components/ui/alert'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
+import { CodeBlock } from '@/components/ui/code-block'
 import { DataTable, type Column } from '@/components/ui/data-table'
 import { Dialog } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { PageHeader } from '@/components/ui/page-header'
-import { StatStrip } from '@/components/ui/stat-strip'
-import { PageTransition } from '@/components/ui/page-transition'
 import { SelectionBar } from '@/components/ui/selection-bar'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SettingRow } from '@/components/ui/setting-row'
+import { StatRow } from '@/components/ui/stat-row'
 import { Switch } from '@/components/ui/switch'
-import { cn } from '@/lib/cn'
 import { copyText } from '@/lib/clipboard'
 import { formatTime } from '@/lib/format'
-import { McpClientSnippets, McpConnectCard } from '@/components/mcp-connect-guide'
+import { McpClientSnippets, McpConnect } from '@/components/mcp-connect-guide'
 import {
   commandPolicyActive,
   commandPolicyFromForm,
@@ -80,9 +63,9 @@ function TokenPermissions({ token, hosts }: { token: Token; hosts: Host[] | unde
   const scope = token.all_hosts ? (
     <Badge variant="accent">全部主机</Badge>
   ) : names.length === 0 ? (
-    <span className="text-[13px] text-muted">无授权主机</span>
+    <span className="text-sm text-muted">无授权主机</span>
   ) : (
-    <span className="line-clamp-2 text-[13px] text-muted" title={names.join('、')}>
+    <span className="line-clamp-2 text-sm text-muted" title={names.join('、')}>
       {names.join('、')}
     </span>
   )
@@ -121,7 +104,6 @@ function TokenFormFields({ form, idPrefix, hosts, toolGroups }: TokenFormFieldsP
   const { control, register, watch, formState: { errors } } = form
   const allHosts = watch('all_hosts')
   const manageHosts = watch('manage_hosts')
-  const reduce = useReducedMotion()
 
   return (
     <>
@@ -139,82 +121,73 @@ function TokenFormFields({ form, idPrefix, hosts, toolGroups }: TokenFormFieldsP
       </Field>
 
       {/* 开关自带语义，横排成一条设置行比「标签在上、开关在下」更紧凑也更好点 */}
-      <div className="flex items-center justify-between gap-4 rounded-[8px] border border-border bg-surface-2 px-3 py-2.5">
-        <div className="min-w-0">
-          <Label htmlFor={`${idPrefix}-all-hosts`}>允许全部主机</Label>
-          <p className="mt-0.5 text-[12px] text-muted">关闭后只授权选定的主机</p>
-        </div>
-        <Controller
-          name="all_hosts"
-          control={control}
-          render={({ field }) => (
-            <Switch
-              id={`${idPrefix}-all-hosts`}
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        />
-      </div>
+      <SettingRow
+        framed
+        label="允许全部主机"
+        description="关闭后只授权选定的主机"
+        htmlFor={`${idPrefix}-all-hosts`}
+        control={
+          <Controller
+            name="all_hosts"
+            control={control}
+            render={({ field }) => (
+              <Switch
+                id={`${idPrefix}-all-hosts`}
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            )}
+          />
+        }
+      />
 
-      <div className="flex items-center justify-between gap-4 rounded-[8px] border border-border bg-surface-2 px-3 py-2.5">
-        <div className="min-w-0">
-          <Label htmlFor={`${idPrefix}-manage-hosts`}>允许管理主机</Label>
-          <p className="mt-0.5 text-[12px] text-muted">
-            可新增、编辑、测试和删除全部 SSH 主机；不会扩大命令执行范围
-          </p>
-        </div>
-        <Controller
-          name="manage_hosts"
-          control={control}
-          render={({ field }) => (
-            <Switch
-              id={`${idPrefix}-manage-hosts`}
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        />
-      </div>
+      <SettingRow
+        framed
+        label="允许管理主机"
+        description="可新增、编辑、测试和删除全部 SSH 主机；不会扩大命令执行范围"
+        htmlFor={`${idPrefix}-manage-hosts`}
+        control={
+          <Controller
+            name="manage_hosts"
+            control={control}
+            render={({ field }) => (
+              <Switch
+                id={`${idPrefix}-manage-hosts`}
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            )}
+          />
+        }
+      />
 
-      {/* 主机选择器是条件字段，直接挂载会让弹层高度硬跳 86px；连 margin 一起动画消掉跳动 */}
-      <AnimatePresence initial={false}>
-        {!allHosts && (
-          <motion.div
-            key="host-scope"
-            className="overflow-hidden"
-            initial={reduce ? false : { height: 0, opacity: 0, marginTop: 0 }}
-            animate={reduce ? {} : { height: 'auto', opacity: 1, marginTop: 16 }}
-            exit={reduce ? {} : { height: 0, opacity: 0, marginTop: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Field label="允许主机" required={!manageHosts} error={errors.host_ids?.message}>
-              {(id) => (
-                <Controller
-                  name="host_ids"
-                  control={control}
-                  rules={{
-                    validate: (value) => manageHosts || value.length > 0 || '请至少选择一台主机',
-                  }}
-                  render={({ field }) => (
-                    <MultiSelect
-                      id={id}
-                      value={field.value}
-                      onChange={field.onChange}
-                      invalid={Boolean(errors.host_ids)}
-                      // 归档主机必须留在候选里：PUT 整体替换授权列表，藏起来会静默丢掉已有授权
-                      options={(hosts ?? []).map((host) => ({
-                        value: host.id,
-                        label: host.archived ? `${host.name}（已归档）` : host.name,
-                      }))}
-                    />
-                  )}
+      {/* 主机选择器是条件字段：直接挂载，不做高度动画 */}
+      {!allHosts && (
+        <Field label="允许主机" required={!manageHosts} error={errors.host_ids?.message}>
+          {(id) => (
+            <Controller
+              name="host_ids"
+              control={control}
+              rules={{
+                validate: (value) => manageHosts || value.length > 0 || '请至少选择一台主机',
+              }}
+              render={({ field }) => (
+                <MultiSelect
+                  id={id}
+                  value={field.value}
+                  onChange={field.onChange}
+                  invalid={Boolean(errors.host_ids)}
+                  // 归档主机必须留在候选里：PUT 整体替换授权列表，藏起来会静默丢掉已有授权
+                  options={(hosts ?? []).map((host) => ({
+                    value: host.id,
+                    label: host.archived ? `${host.name}（已归档）` : host.name,
+                  }))}
                 />
               )}
-            </Field>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            />
+          )}
+        </Field>
+      )}
 
       <Field
         label="禁用 MCP 工具组"
@@ -336,6 +309,30 @@ export function TokensPage() {
     window.setTimeout(() => setCopied(false), 1800)
   }
 
+  /** 行操作只有两个：直接给带 aria-label 的图标按钮，桌面表格与移动行卡共用 */
+  const tokenActions = (token: Token) => (
+    <div className="flex shrink-0 justify-end gap-1">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`编辑令牌 ${token.name}`}
+        title="编辑令牌"
+        onClick={() => openEdit(token)}
+      >
+        <PencilSimple />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`删除令牌 ${token.name}`}
+        title="删除令牌"
+        onClick={() => setDeleting(token)}
+      >
+        <Trash />
+      </Button>
+    </div>
+  )
+
   const columns: Column<Token>[] = [
     {
       key: 'name',
@@ -359,28 +356,7 @@ export function TokensPage() {
       key: 'actions',
       title: '操作',
       className: 'w-16 text-right',
-      render: (token) => (
-        <div className="flex justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`编辑令牌 ${token.name}`}
-            title="编辑令牌"
-            onClick={() => openEdit(token)}
-          >
-            <PencilSimple size={16} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`删除令牌 ${token.name}`}
-            title="删除令牌"
-            onClick={() => setDeleting(token)}
-          >
-            <Trash size={16} />
-          </Button>
-        </div>
-      ),
+      render: tokenActions,
     },
   ]
 
@@ -406,7 +382,7 @@ export function TokensPage() {
   }
 
   return (
-    <PageTransition>
+    <>
       <PageHeader
         title="Agent 令牌"
         subtitle="按主机最小授权；明文仅展示一次"
@@ -418,117 +394,61 @@ export function TokensPage() {
         }
       />
 
-      {tokens.isSuccess && <McpConnectCard defaultOpen={tokenStats.total === 0} className="mb-5" />}
+      {tokens.isSuccess && <McpConnect defaultOpen={tokenStats.total === 0} />}
 
       {tokenStats.total > 0 && (
-        <StatStrip
+        <StatRow
           items={[
-            { label: '令牌总数', value: tokenStats.total, hint: '手工令牌与 OAuth 授权', icon: <Ticket size={18} weight="duotone" />, tone: '#14b8a6' },
-            { label: '全部主机授权', value: tokenStats.allHosts, hint: `${tokenStats.total - tokenStats.allHosts} 个按主机限定`, icon: <Globe size={18} weight="duotone" />, tone: '#6366f1' },
-            { label: '可管理主机', value: tokenStats.manage, hint: '拥有 manage_hosts 权限', icon: <ShieldWarning size={18} weight="duotone" />, tone: tokenStats.manage ? '#f59e0b' : '#94a3b8' },
-            { label: '启用命令策略', value: tokenStats.policy, hint: '黑名单 / 白名单收紧', icon: <ListChecks size={18} weight="duotone" />, tone: '#22c55e' },
-            { label: '禁用工具组', value: tokenStats.restricted, hint: '按组裁剪 MCP 工具', icon: <Prohibit size={18} weight="duotone" />, tone: '#f43f5e' },
+            { label: '令牌总数', value: tokenStats.total, hint: '手工令牌与 OAuth 授权' },
+            { label: '全部主机授权', value: tokenStats.allHosts, hint: `${tokenStats.total - tokenStats.allHosts} 个按主机限定` },
+            { label: '可管理主机', value: tokenStats.manage, hint: '拥有 manage_hosts 权限', tone: tokenStats.manage ? 'warning' : 'default' },
+            { label: '启用命令策略', value: tokenStats.policy, hint: '黑名单 / 白名单收紧' },
+            { label: '禁用工具组', value: tokenStats.restricted, hint: '按组裁剪 MCP 工具' },
           ]}
         />
       )}
 
       {tokens.isError ? (
         // 拉取失败原本是静默的（query 没有全局 error toast），只剩一具空表头，这里给出原因和重试
-        <Card className="flex min-h-[320px] items-center justify-center">
-          <EmptyState
-            icon={<WarningCircle size={24} className="text-danger" />}
-            title="令牌列表加载失败"
-            description={(tokens.error as Error).message}
-            action={
-              <Button variant="outline" onClick={() => void tokens.refetch()}>
-                重试
-              </Button>
-            }
-          />
-        </Card>
+        <EmptyState
+          fill
+          icon={<WarningCircle className="text-danger" />}
+          title="令牌列表加载失败"
+          description={(tokens.error as Error).message}
+          action={<Button onClick={() => void tokens.refetch()}>重试</Button>}
+        />
       ) : isEmpty ? (
-        // 空态提到卡片层而不是塞进 DataTable 的 empty 槽：桌面表格与移动卡片列表共用同一份空态
-        <Card className="flex min-h-[320px] items-center justify-center">
-          <EmptyState
-            icon={<Ticket size={24} />}
-            title="还没有令牌"
-            description="支持 OAuth 的客户端填写上方地址即可接入；不支持 OAuth 的客户端在这里创建令牌，并可限定它只能访问指定主机。"
-            action={
-              <Button variant="primary" onClick={openCreate}>
-                <Plus size={16} />
-                创建令牌
-              </Button>
-            }
-          />
-        </Card>
+        <EmptyState
+          fill
+          icon={<Ticket />}
+          title="还没有令牌"
+          description="支持 OAuth 的客户端填写上方地址即可接入；不支持 OAuth 的客户端在这里创建令牌，并可限定它只能访问指定主机。"
+          action={
+            <Button variant="primary" onClick={openCreate}>
+              <Plus />
+              创建令牌
+            </Button>
+          }
+        />
       ) : (
-        <>
-          <Card className="hidden overflow-hidden md:block">
-            <DataTable
-              columns={columns}
-              rows={tokens.data}
-              rowKey={(token) => token.id}
-              loading={tokens.isLoading}
-              selection={{ selected, onChange: setSelected }}
-            />
-          </Card>
-
-          <div className="space-y-3 md:hidden">
-            {tokens.isLoading
-              ? Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-[124px]" />)
-              : tokens.data?.map((token) => (
-                  <Card
-                    key={token.id}
-                    className={cn('p-4', selected.has(token.id) && 'border-accent')}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <Checkbox
-                          checked={selected.has(token.id)}
-                          onCheckedChange={() =>
-                            setSelected((prev) => {
-                              const next = new Set(prev)
-                              if (next.has(token.id)) next.delete(token.id)
-                              else next.add(token.id)
-                              return next
-                            })
-                          }
-                          aria-label={`选择令牌 ${token.name}`}
-                        />
-                        <p className="min-w-0 truncate font-medium text-text">{token.name}</p>
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`编辑令牌 ${token.name}`}
-                          title="编辑令牌"
-                          onClick={() => openEdit(token)}
-                        >
-                          <PencilSimple size={16} />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`删除令牌 ${token.name}`}
-                          title="删除令牌"
-                          onClick={() => setDeleting(token)}
-                        >
-                          <Trash size={16} />
-                        </Button>
-                      </div>
-                    </div>
-                    {/* 移动端不复刻表格的「标签 + 值」两列：权限和时间本身自解释，去掉标签更安静 */}
-                    <div className="mt-2.5">
-                      <TokenPermissions token={token} hosts={hosts.data} />
-                    </div>
-                    <p className="mt-2.5 text-[12px] tabular-nums text-muted">
-                      创建于 {formatTime(token.created_at)}
-                    </p>
-                  </Card>
-                ))}
-          </div>
-        </>
+        <DataTable
+          columns={columns}
+          rows={tokens.data}
+          rowKey={(token) => token.id}
+          loading={tokens.isLoading}
+          selection={{ selected, onChange: setSelected, label: (token) => `选择令牌 ${token.name}` }}
+          renderCard={(token) => (
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <p className="min-w-0 truncate font-medium text-text">{token.name}</p>
+                {tokenActions(token)}
+              </div>
+              {/* 移动端不复刻表格的「标签 + 值」两列：权限和时间本身自解释，去掉标签更安静 */}
+              <TokenPermissions token={token} hosts={hosts.data} />
+              <p className="text-xs text-muted">创建于 {formatTime(token.created_at)}</p>
+            </div>
+          )}
+        />
       )}
 
       <Dialog
@@ -610,23 +530,15 @@ export function TokensPage() {
         }
       >
         <div className="space-y-4">
-          <div className="flex gap-2.5 rounded-[8px] border border-warning/30 bg-warning/10 px-3 py-2.5 text-warning">
-            <Warning size={16} weight="fill" className="mt-0.5 shrink-0" />
-            <div className="space-y-0.5">
-              <p className="text-[13px] font-medium">关闭后无法再次查看</p>
-              <p className="text-[12px] text-warning/80">网关只存哈希，丢失后只能删除重建。</p>
-            </div>
-          </div>
+          <Alert tone="warning" title="关闭后无法再次查看">
+            <p className="text-muted">网关只存哈希，丢失后只能删除重建。</p>
+          </Alert>
 
-          <div className="space-y-1.5">
-            <p className="text-[12px] text-muted">令牌明文</p>
-            <code
-              ref={plainRef}
-              onClick={selectPlainToken}
-              className="block cursor-text rounded-[8px] bg-surface-2 px-3 py-2.5 font-mono text-[13px] leading-relaxed break-all text-text select-all"
-            >
-              {plainToken}
-            </code>
+          {/* 点击明文即整段选中：剪贴板不可用时用户还能手动 Ctrl/⌘ + C */}
+          <div onClick={selectPlainToken} className="cursor-text">
+            <CodeBlock label="令牌明文" copy={false} codeRef={plainRef}>
+              {plainToken ?? ''}
+            </CodeBlock>
           </div>
 
           {/* 这一步唯一要做的事就是复制：按钮做成弹层里最重的一块，并抢到初始焦点（回车即复制），「我已保存」退成 outline */}
@@ -639,20 +551,20 @@ export function TokensPage() {
           >
             {copied ? (
               <>
-                <Check size={16} weight="bold" />
+                <Check />
                 已复制到剪贴板
               </>
             ) : (
               <>
-                <Copy size={16} />
+                <Copy />
                 复制令牌
               </>
             )}
           </Button>
 
           <div className="space-y-2 border-t border-border pt-4">
-            <p className="text-[13px] font-medium text-text">接入客户端</p>
-            <p className="text-[12px] text-muted">以下配置已填好令牌，复制到对应客户端即可。同样只在此处展示。</p>
+            <p className="text-sm font-medium text-text">接入客户端</p>
+            <p className="text-xs text-muted">以下配置已填好令牌，复制到对应客户端即可。同样只在此处展示。</p>
             <McpClientSnippets token={plainToken ?? undefined} />
           </div>
         </div>
@@ -697,6 +609,6 @@ export function TokensPage() {
           setSelected(new Set(failedIds))
         }}
       />
-    </PageTransition>
+    </>
   )
 }
