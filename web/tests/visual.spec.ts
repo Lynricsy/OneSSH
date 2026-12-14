@@ -40,7 +40,7 @@ const COMBOS = [
 ] as const
 
 /** 已迁移到新设计的路由名（含状态截图名）；Step 11 删除，届时对全部路由断言 */
-const MIGRATED = new Set<string>(['ui'])
+const MIGRATED = new Set<string>(['ui', 'state-host-dialog', 'state-command-palette', 'state-mobile-drawer'])
 
 test.describe.configure({ mode: 'parallel' })
 
@@ -53,10 +53,13 @@ async function open(page: Page, theme: string, path: string) {
   return { errors, api }
 }
 
-async function assertMigrated(page: Page) {
+/** scope：只扫描该选择器内的元素（状态截图只检查浮层本身，背后的页面由各自路由负责） */
+async function assertMigrated(page: Page, scope?: string) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow, '页面出现横向溢出').toBeLessThanOrEqual(0)
-  const result = await new AxeBuilder({ page })
+  const builder = new AxeBuilder({ page })
+  if (scope) builder.include(scope)
+  const result = await builder
     .withRules(['color-contrast', 'target-size'])
     .exclude('.term-pane')
     .exclude('.cm-editor')
@@ -88,11 +91,12 @@ test.describe('states', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     const { errors, api } = await open(page, 'light', '/hosts')
     await page.getByRole('button', { name: '添加主机' }).first().click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    // 等淡入结束再截图与扫描：半透明阶段的对比度没有意义
+    await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1')
     await page.screenshot({ path: 'test-results/visual/light@1440x900/state-host-dialog.png' })
     expect(api.unmocked).toEqual([])
     expect(errors).toEqual([])
-    if (MIGRATED.has('state-host-dialog')) await assertMigrated(page)
+    if (MIGRATED.has('state-host-dialog')) await assertMigrated(page, '[role="dialog"]')
   })
 
   test('command palette', async ({ page }) => {
@@ -104,7 +108,7 @@ test.describe('states', () => {
     await page.screenshot({ path: 'test-results/visual/light@1440x900/state-command-palette.png' })
     expect(api.unmocked).toEqual([])
     expect(errors).toEqual([])
-    if (MIGRATED.has('state-command-palette')) await assertMigrated(page)
+    if (MIGRATED.has('state-command-palette')) await assertMigrated(page, '[role="dialog"]')
   })
 
   test('mobile drawer', async ({ page }) => {
@@ -115,6 +119,6 @@ test.describe('states', () => {
     await page.screenshot({ path: 'test-results/visual/light@390x844/state-mobile-drawer.png' })
     expect(api.unmocked).toEqual([])
     expect(errors).toEqual([])
-    if (MIGRATED.has('state-mobile-drawer')) await assertMigrated(page)
+    if (MIGRATED.has('state-mobile-drawer')) await assertMigrated(page, '[role="dialog"]')
   })
 })

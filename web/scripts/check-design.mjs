@@ -11,7 +11,6 @@ const srcDir = join(root, 'src')
 /** 尚未迁移到新设计的文件：命中规则不计失败；迁移完一个就删一个 */
 const LEGACY = [
   'app.tsx',
-  'components/command-palette.tsx',
   'components/command-policy-fields.tsx',
   'components/command-run-detail.tsx',
   'components/copyable-block.tsx',
@@ -26,13 +25,9 @@ const LEGACY = [
   'components/host-profile.tsx',
   'components/inline-key-upload.tsx',
   'components/key-file-drop.tsx',
-  'components/layout/app-shell.tsx',
-  'components/layout/sidebar.tsx',
-  'components/layout/topbar.tsx',
   'components/location-cell.tsx',
   'components/mcp-connect-guide.tsx',
   'components/ui/card.tsx',
-  'components/ui/page-header.tsx',
   'components/ui/stat-card.tsx',
   'components/ui/stat-strip.tsx',
   'components/world-map.tsx',

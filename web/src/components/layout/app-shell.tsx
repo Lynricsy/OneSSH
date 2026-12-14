@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Outlet, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { logout } from '@/api/account'
 import { useIdleLock } from '@/lib/idle-lock'
@@ -9,13 +9,12 @@ import { LogoTile } from '@/components/brand/logo'
 import { CommandPalette } from '@/components/command-palette'
 import { Sheet } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
-import { Brand, NavList, Sidebar } from './sidebar'
-import { Topbar } from './topbar'
+import { MobileBar } from './mobile-bar'
+import { Brand, NavList, Sidebar, SidebarFooter } from './sidebar'
 
 const SIDEBAR_KEY = 'onessh-sidebar'
 
 export function AppShell() {
-  const { pathname } = useLocation()
   const hosts = useHosts()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === 'collapsed')
   const [navOpen, setNavOpen] = useState(false)
@@ -52,38 +51,28 @@ export function AppShell() {
   // 首次拉取 /hosts 兼作鉴权探针：401 会由 client 广播事件，AuthGuard 负责跳转
   if (hosts.isLoading) {
     return (
-      <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-bg">
+      <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-surface">
         <LogoTile className="size-11" />
         <Spinner className="size-5 text-accent" />
       </div>
     )
   }
 
-  // 终端页自己吃满高度，不套内容区的 max-w 与 padding
-  const isTerminal = pathname.startsWith('/terminal')
-
   return (
-    <div className="flex min-h-dvh bg-bg">
+    <div className="flex min-h-dvh bg-surface text-text">
       {/* 视觉样式全部放在 focus: 变体里：sr-only 会把 padding 归零，
           写成基础类会和它同优先级打架，聚焦时挤成一坨 */}
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-[8px] focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg focus:shadow-pop"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg focus:shadow-pop"
       >
         跳到主内容
       </a>
-      <Sidebar collapsed={collapsed} onToggle={toggle} />
+      <Sidebar collapsed={collapsed} onToggle={toggle} onOpenSearch={() => setPaletteOpen(true)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* 顶栏只计在役主机：归档主机已退出监控与 Agent 访问，不算「管理中」 */}
-        <Topbar
-          hostCount={hosts.data?.filter((host) => !host.archived).length ?? 0}
-          onOpenNav={() => setNavOpen(true)}
-          onOpenSearch={() => setPaletteOpen(true)}
-        />
-        <main
-          id="main"
-          className={isTerminal ? 'flex-1' : 'mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-8'}
-        >
+        <MobileBar onOpenNav={() => setNavOpen(true)} onOpenSearch={() => setPaletteOpen(true)} />
+        {/* 页面自带留白：列表页的表格与分区网格需要满幅 */}
+        <main id="main" className="flex min-w-0 flex-1 flex-col">
           <Outlet />
         </main>
       </div>
@@ -93,11 +82,14 @@ export function AppShell() {
         onOpenChange={setNavOpen}
         side="left"
         title="导航"
-        header={<Brand className="px-0" />}
+        header={<Brand />}
         width="264px"
       >
-        <div className="py-4">
-          <NavList onNavigate={() => setNavOpen(false)} />
+        <div className="flex min-h-full flex-col">
+          <div className="flex-1 py-3">
+            <NavList onNavigate={() => setNavOpen(false)} />
+          </div>
+          <SidebarFooter />
         </div>
       </Sheet>
     </div>

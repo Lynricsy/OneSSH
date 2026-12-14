@@ -1,11 +1,4 @@
-import { motion } from 'motion/react'
-import { pageVariants } from '@/lib/motion'
-
-/** 每个页面的根容器：统一的进场动画，reduce 由根部 MotionConfig 关闭 */
+/** 旧页面根容器：给尚未迁移的页面保底留白（外壳已不带内边距）。Step 11 删除 */
 export function PageTransition({ children }: { children: React.ReactNode }) {
-  return (
-    <motion.div variants={pageVariants} initial="hidden" animate="visible">
-      {children}
-    </motion.div>
-  )
+  return <div className="px-4 py-5 md:px-6">{children}</div>
 }

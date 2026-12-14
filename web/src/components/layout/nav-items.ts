@@ -53,12 +53,3 @@ export const navGroups: NavGroup[] = [
     items: [{ to: '/settings', label: '系统设置', icon: GearSix }],
   },
 ]
-
-const flat = navGroups.flatMap((g) => g.items)
-
-export const navItemForPath = (pathname: string) =>
-  flat.find((i) => (i.to === '/' ? pathname === '/' : pathname.startsWith(i.to)))
-
-/** 顶栏标题取自同一份导航定义，避免路由与标题两处维护 */
-export const titleForPath = (pathname: string) =>
-  flat.find((i) => (i.to === '/' ? pathname === '/' : pathname.startsWith(i.to)))?.label ?? '未找到'
