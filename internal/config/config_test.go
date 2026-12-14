@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"onessh/internal/cmdpolicy"
 	"onessh/internal/toolgroups"
@@ -74,8 +75,40 @@ func TestLoadReadsOptionalEmbeddingConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.EmbeddingAPIURL != "https://embedding.example/v1" || cfg.EmbeddingAPIKey != "secret" || cfg.EmbeddingModel != "text-embedding-test" {
+	if cfg.EmbeddingAPIURL != "https://embedding.example/v1" || cfg.EmbeddingAPIKey != "secret" || cfg.EmbeddingModel != "text-embedding-test" || !cfg.EmbeddingFromEnv {
 		t.Fatalf("embedding 配置异常: %#v", cfg)
+	}
+}
+
+// 未设置的可运行时修改项不算环境变量锁定：控制台才能改它们。
+func TestLoadRuntimeOverridableDefaults(t *testing.T) {
+	t.Setenv("ONESSH_MASTER_KEY", strings.Repeat("01", 32))
+	t.Setenv("ONESSH_ADMIN_PASSWORD", "test-password")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GeoIP || cfg.GeoIPFromEnv || cfg.PollIntervalFromEnv || cfg.EmbeddingFromEnv || cfg.PollInterval != 60*time.Second {
+		t.Fatalf("默认值异常: %#v", cfg)
+	}
+	t.Setenv("ONESSH_POLL_INTERVAL", "0")
+	if cfg, err = Load(); err != nil || !cfg.PollIntervalFromEnv || cfg.PollInterval != 0 {
+		t.Fatalf("ONESSH_POLL_INTERVAL=0 应锁定为关闭: %#v %v", cfg, err)
+	}
+}
+
+func TestLoadGeoIP(t *testing.T) {
+	t.Setenv("ONESSH_MASTER_KEY", strings.Repeat("01", 32))
+	t.Setenv("ONESSH_ADMIN_PASSWORD", "test-password")
+	for v, want := range map[string]bool{"off": false, "no": false, "on": true, " ON ": true, "1": true, "True": true} {
+		t.Setenv("ONESSH_GEOIP", v)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.GeoIP != want || !cfg.GeoIPFromEnv {
+			t.Fatalf("ONESSH_GEOIP=%q 时 GeoIP = %v、锁定 = %v，期望 %v、true", v, cfg.GeoIP, cfg.GeoIPFromEnv, want)
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"onessh/internal/execx"
@@ -40,10 +41,12 @@ const maxConcurrentSamples = 5
 type sampleFunc func(context.Context, store.Host) (Snapshot, error)
 
 type Manager struct {
-	Store    *store.Store
-	Pool     *sshpool.Pool
-	Exec     *execx.Runner
-	interval time.Duration
+	Store *store.Store
+	Pool  *sshpool.Pool
+	Exec  *execx.Runner
+	// interval 是轮询间隔（纳秒），0 表示关闭；控制台修改时经 SetInterval 写入并通过 reset 唤醒循环重建 ticker。
+	interval atomic.Int64
+	reset    chan struct{}
 	mu       sync.Mutex
 	previous map[int64]CPU
 	cancel   context.CancelFunc
@@ -53,8 +56,25 @@ type Manager struct {
 }
 
 func New(st *store.Store, p *sshpool.Pool, e *execx.Runner, interval time.Duration) *Manager {
-	return &Manager{Store: st, Pool: p, Exec: e, interval: interval, previous: make(map[int64]CPU)}
+	m := &Manager{Store: st, Pool: p, Exec: e, reset: make(chan struct{}, 1), previous: make(map[int64]CPU)}
+	m.interval.Store(int64(interval))
+	return m
 }
+
+// Interval 返回当前轮询间隔，0 表示关闭。
+func (m *Manager) Interval() time.Duration { return time.Duration(m.interval.Load()) }
+
+// SetInterval 在运行中修改轮询间隔：从关闭改为开启时立即轮询一轮，其余情况从下一个周期起生效。
+func (m *Manager) SetInterval(d time.Duration) {
+	if time.Duration(m.interval.Swap(int64(d))) == d {
+		return
+	}
+	select {
+	case m.reset <- struct{}{}:
+	default: // 已有待处理的重置，循环届时读取最新值
+	}
+}
+
 func (m *Manager) Start(ctx context.Context) {
 	ctx, m.cancel = context.WithCancel(ctx)
 	m.cleanup(ctx)
@@ -65,18 +85,34 @@ func (m *Manager) Start(ctx context.Context) {
 		defer ckpt.Stop()
 		var poll *time.Ticker
 		var pollC <-chan time.Time
-		if m.interval > 0 {
-			poll = time.NewTicker(m.interval)
-			pollC = poll.C
-			defer poll.Stop()
-			go m.Poll(ctx)
+		arm := func() {
+			wasOff := poll == nil
+			if poll != nil {
+				poll.Stop()
+				poll, pollC = nil, nil
+			}
+			if d := m.Interval(); d > 0 {
+				poll = time.NewTicker(d)
+				pollC = poll.C
+				if wasOff {
+					go m.Poll(ctx)
+				}
+			}
 		}
+		arm()
+		defer func() {
+			if poll != nil {
+				poll.Stop()
+			}
+		}()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-pollC:
 				go m.Poll(ctx)
+			case <-m.reset:
+				arm()
 			case <-clean.C:
 				m.cleanup(ctx)
 			case <-ckpt.C:

@@ -1,20 +1,46 @@
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useHosts } from '@/api/queries'
 import { CaretLineLeft, CaretLineRight } from '@phosphor-icons/react'
 import { cn } from '@/lib/cn'
 import { LogoTile } from '@/components/brand/logo'
+import { useUpdateInfo } from '@/lib/update-check'
 import { Tooltip } from '@/components/ui/tooltip'
 import { navGroups } from './nav-items'
 
+/** 有新版本时指向「关于」页：那里给出发布说明和按部署方式区分的升级方法 */
+const ABOUT_PATH = '/settings?tab=about'
+
 export function Brand({ collapsed, className }: { collapsed?: boolean; className?: string }) {
+  const { current, available } = useUpdateInfo()
   return (
     <div className={cn('flex items-center gap-2.5', collapsed ? 'justify-center' : 'px-3', className)}>
-      <LogoTile className="size-8" />
+      {collapsed && available ? (
+        <Tooltip content={`有新版本 ${available.version}`}>
+          <Link to={ABOUT_PATH} aria-label={`有新版本 ${available.version}，查看升级方法`} className="relative">
+            <LogoTile className="size-8" />
+            <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-surface bg-accent" />
+          </Link>
+        </Tooltip>
+      ) : (
+        <LogoTile className="size-8" />
+      )}
       {!collapsed && (
-        <span className="flex flex-col leading-none">
-          <span className="text-[15px] font-semibold tracking-tight text-text">OneSSH</span>
+        <span className="flex min-w-0 flex-col leading-none">
+          <span className="flex items-baseline gap-1.5">
+            <span className="text-[15px] font-semibold tracking-tight text-text">OneSSH</span>
+            {current && <span className="font-mono text-[10.5px] text-faint">{current}</span>}
+          </span>
           <span className="mt-1 text-[10px] font-medium tracking-[0.12em] text-muted uppercase">SSH Gateway</span>
         </span>
+      )}
+      {!collapsed && available && (
+        <Link
+          to={ABOUT_PATH}
+          title={`新版本 ${available.version}：查看发布说明与升级方法`}
+          className="ml-auto shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:bg-accent/20"
+        >
+          可更新
+        </Link>
       )}
     </div>
   )

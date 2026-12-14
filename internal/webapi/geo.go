@@ -22,9 +22,9 @@ import (
 // 主机地理位置：控制台「分布地图」用。
 //
 // 定位只用到主机的公网 IP，结果缓存在 host_geo 表里；表由这里按需建立而不走迁移，
-// 回退到旧版本二进制时多出的这张表不会影响任何东西。对外查询默认关闭：设置 ONESSH_GEOIP=on
-// 才会经 HTTPS 把公网 IP 发给 ipwho.is 定位；关闭时只显示手动标注的位置（及本地判断的内网地址），
-// 历史缓存的自动结果也不返回。
+// 回退到旧版本二进制时多出的这张表不会影响任何东西。对外查询默认关闭：在控制台「运行配置」或经 ONESSH_GEOIP=on
+// 开启后才会经 HTTPS 把公网 IP 发给 ipwho.is 定位；关闭时只显示手动标注的位置（及本地判断的内网地址），
+// 历史缓存的自动结果也不返回。开关每次请求时读取，控制台修改后立即生效。
 
 const (
 	geoAutoTTL    = 30 * 24 * time.Hour
@@ -34,21 +34,11 @@ const (
 	// ipwho.is 免费档没有批量接口，逐个查询时限制并发，避免一次刷新打出过多请求
 	geoLookupConcurrency = 4
 	geoLookupFields      = "success,message,ip,country,country_code,region,city,latitude,longitude,timezone,connection"
-	geoDisabledHint      = "自动定位未启用（设置 ONESSH_GEOIP=on 开启），可手动标注位置"
+	geoDisabledHint      = "自动定位未启用（可在系统设置 → 运行配置中开启），可手动标注位置"
 )
 
 // geoLookupURL 是定位服务地址：ipwho.is 无需 key 且支持 HTTPS。测试里替换成本地桩。
 var geoLookupURL = "https://ipwho.is/"
-
-// geoIPEnabled 判断是否开启自动定位：默认关闭，ONESSH_GEOIP=on（兼容 1 / true，不区分大小写）
-// 才会把主机公网 IP 发给第三方定位服务。
-func geoIPEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("ONESSH_GEOIP"))) {
-	case "on", "1", "true":
-		return true
-	}
-	return false
-}
 
 type GeoInfo struct {
 	HostID      int64   `json:"host_id"`
@@ -73,7 +63,7 @@ type GeoInfo struct {
 }
 
 type geoResponse struct {
-	// AutoLookup 表示是否启用了自动定位（ONESSH_GEOIP=on）；为 false 时只有手动标注的位置
+	// AutoLookup 表示是否启用了自动定位；为 false 时只有手动标注的位置
 	AutoLookup bool      `json:"auto_lookup"`
 	Origin     *GeoInfo  `json:"origin"`
 	Hosts      []GeoInfo `json:"hosts"`
@@ -94,7 +84,6 @@ const originHostID = 0
 type geoService struct {
 	db      *sql.DB
 	client  *http.Client
-	enabled bool
 	once    sync.Once
 	initErr error
 	// 解析串行化：同一时刻多个页面打开地图时，不必对同一批 IP 发起重复查询
@@ -113,9 +102,8 @@ func (a *API) geo() (*geoService, error) {
 	svc, ok := geoInstances[a.Store.DB]
 	if !ok {
 		svc = &geoService{
-			db:      a.Store.DB,
-			client:  &http.Client{Timeout: geoHTTPTimout},
-			enabled: geoIPEnabled(),
+			db:     a.Store.DB,
+			client: &http.Client{Timeout: geoHTTPTimout},
 		}
 		geoInstances[a.Store.DB] = svc
 	}
@@ -307,6 +295,7 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	enabled := a.geoIP()
 	hosts, err := a.Store.ListHosts(ctx)
 	if err != nil {
 		apiError(w, 500, err)
@@ -358,7 +347,7 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 		if ips[i].err != nil {
 			// 解析失败时保留上一次的定位结果，只附上错误，免得 DNS 抖一下地图上就少一个点；
 			// 自动定位关闭时不沿用历史自动结果
-			if g.enabled && has && prev.Source == "auto" {
+			if enabled && has && prev.Source == "auto" {
 				prev.Host, prev.Addr, prev.Archived, prev.Error = host.Name, host.Addr, view.Archived, "地址解析失败："+ips[i].err.Error()
 				result[i] = prev
 				continue
@@ -375,7 +364,7 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 			_ = g.save(ctx, base)
 			continue
 		}
-		if !g.enabled {
+		if !enabled {
 			// 关闭时只返回手动标注：库里残留的历史自动结果也不返回，更不发起查询
 			base.Source, base.Error = "unresolved", geoDisabledHint
 			result[i] = base
@@ -447,12 +436,12 @@ func (a *API) geoList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := geoResponse{AutoLookup: g.enabled, Hosts: result}
+	out := geoResponse{AutoLookup: enabled, Hosts: result}
 	// 手动设置过网关位置时以它为准：走代理 / VPN 时自动检测到的只是代理出口
 	if manual, ok := cached[originHostID]; ok {
 		manual.Host = "OneSSH 网关"
 		out.Origin = &manual
-	} else if g.enabled {
+	} else if enabled {
 		out.Origin, _ = g.lookupSelf(ctx)
 	}
 	jsonOut(w, 200, out)

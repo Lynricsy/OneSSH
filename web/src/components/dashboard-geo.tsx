@@ -118,7 +118,7 @@ export default function DashboardGeo() {
                 </li>
               )}
               {!data.autoLookup && (
-                <li className="px-1 text-[11px] text-faint">自动定位未启用（设置 ONESSH_GEOIP=on 开启），可手动标注位置</li>
+                <li className="px-1 text-[11px] text-faint">自动定位未启用（可在系统设置 → 运行配置中开启），可手动标注位置</li>
               )}
             </ul>
           </div>

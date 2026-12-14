@@ -26,9 +26,11 @@ test('clearing an existing jump host stays direct and omits jump_host when saved
     if (path === '/api/v1/keys' && request.method() === 'GET') {
       return route.fulfill({ json: [] })
     }
-    // 外壳组件（账户菜单、分布地图、延迟、传输队列）的只读请求：给空数据即可，与本用例无关
+    // 外壳组件（账户菜单、侧边栏版本号、分布地图、延迟、传输队列）的只读请求：给空数据即可，与本用例无关；
+    // 版本取 dev，更新检查不会访问 GitHub
     const shell: Record<string, unknown> = {
       '/api/v1/account': { username: 'admin', password_source: 'env', password_changed_at: 0, store_enabled: true, sessions: [], logins: [], failed_24h: 0 },
+      '/api/v1/system': { version: 'dev', public_url: '' },
       '/api/v1/geo': { hosts: [], origin: null },
       '/api/v1/geo/latency': [],
       '/api/v1/sftp/transfers': [],

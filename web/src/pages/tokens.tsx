@@ -39,7 +39,9 @@ import { SelectionBar } from '@/components/ui/selection-bar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/cn'
+import { copyText } from '@/lib/clipboard'
 import { formatTime } from '@/lib/format'
+import { McpClientSnippets, McpConnectCard } from '@/components/mcp-connect-guide'
 import {
   commandPolicyActive,
   commandPolicyFromForm,
@@ -65,27 +67,6 @@ const defaultValues: TokenFormValues = {
   host_ids: [],
   disabled_tools: [],
   command_policy: defaultCommandPolicyForm,
-}
-
-/**
- * 明文只在创建响应里出现一次，复制失败等于令牌作废，所以这里逐级降级：
- * clipboard API（非 https 部署时根本不存在）→ execCommand → 选中文本让用户自己按快捷键。
- */
-function copyByExecCommand(text: string) {
-  const ta = document.createElement('textarea')
-  ta.value = text
-  ta.setAttribute('readonly', '')
-  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
-  document.body.append(ta)
-  ta.select()
-  let ok = false
-  try {
-    ok = document.execCommand('copy')
-  } catch {
-    ok = false
-  }
-  ta.remove()
-  return ok
 }
 
 /**
@@ -345,14 +326,10 @@ export function TokensPage() {
 
   const copyPlainToken = async () => {
     if (!plainToken) return
-    try {
-      await navigator.clipboard.writeText(plainToken)
-    } catch {
-      if (!copyByExecCommand(plainToken)) {
-        selectPlainToken()
-        toast.error('无法访问剪贴板，已选中明文，请按 Ctrl/⌘ + C 复制')
-        return
-      }
+    if (!(await copyText(plainToken))) {
+      selectPlainToken()
+      toast.error('无法访问剪贴板，已选中明文，请按 Ctrl/⌘ + C 复制')
+      return
     }
     setCopied(true)
     toast.success('令牌已复制')
@@ -441,6 +418,8 @@ export function TokensPage() {
         }
       />
 
+      {tokens.isSuccess && <McpConnectCard defaultOpen={tokenStats.total === 0} className="mb-5" />}
+
       {tokenStats.total > 0 && (
         <StatStrip
           items={[
@@ -473,7 +452,7 @@ export function TokensPage() {
           <EmptyState
             icon={<Ticket size={24} />}
             title="还没有令牌"
-            description="令牌是 Agent 接入网关的唯一凭据，可限定它只能访问指定主机。"
+            description="支持 OAuth 的客户端填写上方地址即可接入；不支持 OAuth 的客户端在这里创建令牌，并可限定它只能访问指定主机。"
             action={
               <Button variant="primary" onClick={openCreate}>
                 <Plus size={16} />
@@ -622,7 +601,7 @@ export function TokensPage() {
       <Dialog
         open={plainToken !== null}
         onOpenChange={(open) => !open && setPlainToken(null)}
-        size="md"
+        size="lg"
         title="令牌已创建"
         footer={
           <Button variant="outline" onClick={() => setPlainToken(null)}>
@@ -670,6 +649,12 @@ export function TokensPage() {
               </>
             )}
           </Button>
+
+          <div className="space-y-2 border-t border-border pt-4">
+            <p className="text-[13px] font-medium text-text">接入客户端</p>
+            <p className="text-[12px] text-muted">以下配置已填好令牌，复制到对应客户端即可。同样只在此处展示。</p>
+            <McpClientSnippets token={plainToken ?? undefined} />
+          </div>
         </div>
       </Dialog>
 

@@ -45,6 +45,8 @@ type API struct {
 	Auth *AdminAuth
 	// System 是网关自身的描述，由 main 填写
 	System SystemInfo
+	// Runtime 是控制台可修改的运行配置；为空时（如单元测试）/settings/runtime 返回 404，自动定位按关闭处理
+	Runtime *RuntimeSettings
 }
 
 func NewAPI(st *store.Store, box *cryptox.Box, pool *sshpool.Pool, hosts *hostmanager.Manager, exec *execx.Runner, files *files.Manager, jobs *jobs.Manager, mon *monitor.Manager, memory *memoryx.Engine, bus *events.Bus) *API {
@@ -102,6 +104,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("DELETE /sftp/transfers/{id}", a.transferCancel)
 	mux.HandleFunc("GET /hosts/{id}/sysinfo", a.hostSysinfo)
 	mux.HandleFunc("GET /system", a.systemInfo)
+	mux.HandleFunc("GET /settings/runtime", a.runtimeSettings)
+	mux.HandleFunc("PUT /settings/runtime", a.runtimeSettings)
 	if a.Auth != nil {
 		a.Auth.registerAccount(mux)
 	}

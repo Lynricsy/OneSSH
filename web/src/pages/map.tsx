@@ -316,7 +316,7 @@ export function MapPage() {
         subtitle={
           data.autoLookup
             ? '按公网 IP 自动定位 · 国家/地区颜色越深表示服务器越多'
-            : '自动定位未启用（设置 ONESSH_GEOIP=on 开启），只显示手动标注的位置 · 国家/地区颜色越深表示服务器越多'
+            : '自动定位未启用（可在系统设置 → 运行配置中开启），只显示手动标注的位置 · 国家/地区颜色越深表示服务器越多'
         }
         actions={
           <>
@@ -468,7 +468,7 @@ export function MapPage() {
               {data.autoLookup ? '位置由 ipwho.is 按公网 IP 推断，仅供参考；' : '位置均为手动标注；'}
               地图为示意图，不代表任何边界立场。
               {!data.autoLookup && (
-                <span className="mt-1 block text-warning">自动定位未启用（设置 ONESSH_GEOIP=on 开启），可手动标注位置</span>
+                <span className="mt-1 block text-warning">自动定位未启用（可在系统设置 → 运行配置中开启），可手动标注位置</span>
               )}
             </p>
           </Card>
@@ -619,7 +619,7 @@ export function MapPage() {
               description={
                 data.autoLookup
                   ? '添加主机后会自动按公网 IP 显示在地图上。'
-                  : '添加主机后点「标注」手动指定位置即可显示在地图上；设置 ONESSH_GEOIP=on 可按公网 IP 自动定位。'
+                  : '添加主机后点「标注」手动指定位置即可显示在地图上；在系统设置 → 运行配置中开启自动定位后可按公网 IP 定位。'
               }
               action={
                 <Link to="/hosts?new=1">

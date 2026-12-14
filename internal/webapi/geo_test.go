@@ -30,18 +30,9 @@ func TestIsPrivateIP(t *testing.T) {
 	}
 }
 
-func TestGeoIPEnabled(t *testing.T) {
-	for v, want := range map[string]bool{"": false, "off": false, "no": false, "on": true, " ON ": true, "1": true, "True": true} {
-		t.Setenv("ONESSH_GEOIP", v)
-		if got := geoIPEnabled(); got != want {
-			t.Fatalf("ONESSH_GEOIP=%q 时 geoIPEnabled() = %v，期望 %v", v, got, want)
-		}
-	}
-}
-
 // newGeoTestAPI 建一个独立数据库的 API，并把定位服务换成本地桩：handler 为 nil 时桩只计数并返回 500。
-// 返回的计数器记录桩收到的请求数，用来断言没有发出任何定位请求。
-func newGeoTestAPI(t *testing.T, handler http.HandlerFunc) (*store.Store, func(method, path, body string) *httptest.ResponseRecorder, *atomic.Int64) {
+// geoIP 经运行配置注入（与环境变量锁定同一路径）；返回的计数器记录桩收到的请求数，用来断言没有发出任何定位请求。
+func newGeoTestAPI(t *testing.T, geoIP bool, handler http.HandlerFunc) (*store.Store, func(method, path, body string) *httptest.ResponseRecorder, *atomic.Int64) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -54,7 +45,13 @@ func newGeoTestAPI(t *testing.T, handler http.HandlerFunc) (*store.Store, func(m
 	}
 	pool := sshpool.New(st, box)
 	t.Cleanup(func() { pool.Close() })
-	api := NewAPI(st, box, pool, hostmanager.New(st, box, pool), nil, nil, nil, nil, memoryx.New(st, memoryx.EmbeddingConfig{}), nil).Handler()
+	rt, err := LoadRuntimeSettings(st.DB, box, RuntimeEnv{GeoIP: geoIP, GeoIPFromEnv: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiImpl := NewAPI(st, box, pool, hostmanager.New(st, box, pool), nil, nil, nil, nil, memoryx.New(st, memoryx.EmbeddingConfig{}), nil)
+	apiImpl.Runtime = rt
+	api := apiImpl.Handler()
 
 	hits := &atomic.Int64{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,8 +93,7 @@ func decodeGeo(t *testing.T, w *httptest.ResponseRecorder) (geoResponse, map[str
 // 默认关闭自动定位，全程不访问外网：内网地址直接标为 private，公网地址只能手动标注；
 // 定位桩收到任何请求都算失败，延迟探测只连本机监听的端口。
 func TestGeoListManualAndLatency(t *testing.T) {
-	t.Setenv("ONESSH_GEOIP", "")
-	st, call, hits := newGeoTestAPI(t, nil)
+	st, call, hits := newGeoTestAPI(t, false, nil)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -118,7 +114,7 @@ func TestGeoListManualAndLatency(t *testing.T) {
 
 	resp, got := decodeGeo(t, call(http.MethodGet, "/geo", ""))
 	if resp.AutoLookup {
-		t.Fatal("未设置 ONESSH_GEOIP 时 auto_lookup 应为 false")
+		t.Fatal("自动定位关闭时 auto_lookup 应为 false")
 	}
 	if got["lan"].Source != "private" || got["wan"].Source != "unresolved" || got["wan"].IP != "203.0.113.7" || got["wan"].Error != geoDisabledHint {
 		t.Fatalf("初始定位 = %+v", got)
@@ -191,13 +187,12 @@ func TestGeoListManualAndLatency(t *testing.T) {
 	}
 }
 
-// ONESSH_GEOIP=on 时经定位服务查询公网地址与网关出口，结果按 ipwho.is 的字段映射。
+// 开启自动定位时经定位服务查询公网地址与网关出口，结果按 ipwho.is 的字段映射。
 func TestGeoListAutoLookup(t *testing.T) {
 	if !strings.HasPrefix(geoLookupURL, "https://") {
 		t.Fatalf("定位服务必须走 HTTPS: %s", geoLookupURL)
 	}
-	t.Setenv("ONESSH_GEOIP", "on")
-	_, call, hits := newGeoTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+	_, call, hits := newGeoTestAPI(t, true, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("lang") != "zh-CN" {
 			http.Error(w, "lang", 400)
 			return
@@ -227,7 +222,7 @@ func TestGeoListAutoLookup(t *testing.T) {
 
 	resp, got := decodeGeo(t, call(http.MethodGet, "/geo", ""))
 	if !resp.AutoLookup {
-		t.Fatal("ONESSH_GEOIP=on 时 auto_lookup 应为 true")
+		t.Fatal("自动定位开启时 auto_lookup 应为 true")
 	}
 	if w := got["wan"]; w.Source != "auto" || w.CountryCode != "US" || w.City != "圣何塞" || w.ASN != "AS15169 Google LLC" || w.Timezone != "America/Los_Angeles" || w.Lat != 37.34 {
 		t.Fatalf("自动定位结果 = %+v", w)
