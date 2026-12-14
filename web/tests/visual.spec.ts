@@ -60,6 +60,9 @@ const MIGRATED = new Set<string>([
   'hosts',
   'keys',
   'tokens',
+  'dashboard',
+  'metrics',
+  'map',
   // 迁移中自查：VISUAL_MIGRATED=hosts,keys 临时把这些路由纳入断言，不必改本文件
   ...(process.env.VISUAL_MIGRATED ?? '').split(',').filter(Boolean),
 ])

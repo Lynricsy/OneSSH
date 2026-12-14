@@ -13,23 +13,17 @@ const srcDir = join(root, 'src')
 const LEGACY = [
   'app.tsx',
   'components/copyable-block.tsx',
-  'components/dashboard-geo.tsx',
   'components/files/context-menu.tsx',
   'components/files/file-dialogs.tsx',
   'components/files/file-pane.tsx',
   'components/files/file-viewer.tsx',
   'components/files/transfer-queue.tsx',
-  'components/host-profile.tsx',
   'components/ui/card.tsx',
   'components/ui/stat-card.tsx',
   'components/ui/stat-strip.tsx',
-  'components/world-map.tsx',
   'lib/file-types.ts',
   'lib/use-locations.ts',
-  'pages/dashboard.tsx',
   'pages/files.tsx',
-  'pages/map.tsx',
-  'pages/metrics.tsx',
   'pages/terminal.tsx',
 ]
 

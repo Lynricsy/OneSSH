@@ -2,19 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
-  Buildings,
-  Clock,
   Crosshair,
   GlobeHemisphereEast,
-  MapPin,
   MapPinLine,
-  NavigationArrow,
   PencilSimple,
-  Timer,
   WarningCircle,
   X,
 } from '@phosphor-icons/react'
-import { AnimatePresence, motion } from 'motion/react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useRefreshGeo, useResetGeo, useSetGeo } from '@/api/queries'
 import type { GeoInfo, GeoManualPayload } from '@/api/types'
@@ -23,20 +17,21 @@ import { LatencyPill, LocationCell } from '@/components/location-cell'
 import { WorldMap, countryFill, type MapPoint } from '@/components/world-map'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { DataTable, type Column } from '@/components/ui/data-table'
+import { DescriptionList } from '@/components/ui/description-list'
 import { Dialog } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
-import { PageTransition } from '@/components/ui/page-transition'
+import { Panel, PanelGrid, PanelHeader } from '@/components/ui/panel'
+import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { StatStrip } from '@/components/ui/stat-strip'
+import { StatRow, type Stat } from '@/components/ui/stat-row'
 import { Switch } from '@/components/ui/switch'
-import { cn } from '@/lib/cn'
 import { countryName } from '@/lib/countries'
+import { toneVar } from '@/lib/tone'
 import { latencyTone, placeLabel, useServerLocations, type LocationGroup } from '@/lib/use-locations'
 
 const VIEWS = [
@@ -113,37 +108,15 @@ const SOURCE_BADGE: Record<GeoInfo['source'], { label: string; variant: 'accent'
   origin: { label: '网关', variant: 'default' },
 }
 
-function Segmented<T extends string | number>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: T
-  options: Array<{ value: T; label: string }>
-  onChange: (value: T) => void
-  label: string
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-[10px] border border-border bg-surface-2 p-0.5">
-      {options.map((option) => (
-        <button
-          key={String(option.value)}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            'rounded-[8px] px-2.5 py-1 text-[12px] font-medium transition-all duration-150',
-            option.value === value ? 'bg-surface text-text shadow-card' : 'text-muted hover:text-text',
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  )
-}
+/** 地图浮层（图例、开关条、选中卡）的统一外观 */
+const overlayClass = 'rounded-md border border-border bg-surface shadow-pop'
+
+/** 图例里的延迟分档：与 latencyTone 的色调一致 */
+const LATENCY_LEGEND = [
+  { tone: 'success', label: '≤160' },
+  { tone: 'warning', label: '≤260' },
+  { tone: 'danger', label: '更高' },
+] as const
 
 type EditState = { info: GeoInfo; origin: boolean; form: GeoManualPayload & { preset: string } }
 
@@ -193,7 +166,7 @@ export function MapPage() {
         key: loc.key,
         lat: loc.lat,
         lon: loc.lon,
-        color: loc.latency != null ? latencyTone({ latency_ms: loc.latency }).color : '#14b8a6',
+        color: loc.latency != null ? toneVar(latencyTone({ latency_ms: loc.latency }).tone) : 'var(--accent)',
         title: loc.hosts.length > 1 ? `${loc.city || loc.country} ×${loc.hosts.length}` : loc.hosts[0].host,
         subtitle: `${loc.city ? `${loc.city} · ` : ''}${loc.country}${loc.latency != null ? ` · ${loc.latency} ms` : ''}`,
         lines: loc.hosts.map((h) => `${h.host}  ${h.ip}`),
@@ -203,7 +176,6 @@ export function MapPage() {
   )
 
   const selected = data.locations.find((loc) => loc.key === selectedKey)
-  const maxCountry = Math.max(1, ...data.countries.map((c) => c.hosts.length))
 
   const openEdit = (info: GeoInfo, origin = false) => setEditing({ info, origin, form: toForm(info) })
 
@@ -218,7 +190,7 @@ export function MapPage() {
             {info.host}
             {info.archived && <Badge appearance="outline">已归档</Badge>}
           </p>
-          <p className="truncate font-mono text-[12px] text-muted">{info.ip || info.addr}</p>
+          <p className="truncate font-mono text-xs text-muted">{info.ip || info.addr}</p>
         </div>
       ),
     },
@@ -234,12 +206,12 @@ export function MapPage() {
       className: 'hidden min-w-[180px] lg:table-cell',
       render: (info) =>
         info.isp || info.asn ? (
-          <div className="min-w-0 text-[12px]">
+          <div className="min-w-0 text-xs">
             <p className="truncate text-text" title={info.isp}>{info.isp || info.org}</p>
             <p className="truncate font-mono text-muted" title={info.asn}>{info.asn}</p>
           </div>
         ) : (
-          <span className="text-[12px] text-faint">—</span>
+          <span className="text-xs text-faint">—</span>
         ),
     },
     {
@@ -249,12 +221,12 @@ export function MapPage() {
       render: (info) => {
         const t = localTime(info.timezone, now)
         return t ? (
-          <div className="text-[12px]">
-            <p className="font-medium text-text tabular-nums">{t.time}</p>
+          <div className="text-xs">
+            <p className="font-medium text-text">{t.time}</p>
             <p className="text-muted">{t.offset}</p>
           </div>
         ) : (
-          <span className="text-[12px] text-faint">—</span>
+          <span className="text-xs text-faint">—</span>
         )
       },
     },
@@ -270,7 +242,7 @@ export function MapPage() {
       className: 'hidden w-[110px] xl:table-cell',
       render: (info) => {
         const loc = data.locations.find((l) => l.hosts.some((h) => h.host_id === info.host_id))
-        return <span className="text-[12px] text-muted tabular-nums">{fmtKm(loc?.distanceKm)}</span>
+        return <span className="text-xs text-muted">{fmtKm(loc?.distanceKm)}</span>
       },
     },
     {
@@ -311,8 +283,36 @@ export function MapPage() {
     Math.abs(editing.form.lon) <= 180 &&
     !(editing.form.lat === 0 && editing.form.lon === 0)
 
+  // 统计行只有中性 / 警告 / 危险三档：延迟的「良好」与「经跳板」不着色
+  const avgTone = data.avgLatency == null ? 'default' : latencyTone({ latency_ms: data.avgLatency }).tone
+  const stats: Stat[] = [
+    {
+      label: '覆盖国家/地区',
+      value: data.countries.length,
+      hint: data.countries.slice(0, 3).map((c) => c.name).join('、') || '—',
+    },
+    { label: '城市 / 机房', value: data.cityCount, hint: `${data.locations.length} 个落点` },
+    {
+      label: '已定位主机',
+      value: `${data.located.length} / ${total}`,
+      hint: data.unlocated.length ? `${data.unlocated.length} 台待标注` : '全部已定位',
+      tone: data.unlocated.length ? 'warning' : 'default',
+    },
+    {
+      label: '平均延迟',
+      value: data.avgLatency == null ? '—' : `${data.avgLatency} ms`,
+      hint: '网关 → SSH 服务响应',
+      tone: avgTone === 'warning' || avgTone === 'danger' ? avgTone : 'default',
+    },
+    {
+      label: '最远落点',
+      value: fmtKm(data.farthest?.distanceKm),
+      hint: data.farthest ? `${data.farthest.city || data.farthest.country}` : '需要网关定位',
+    },
+  ]
+
   return (
-    <PageTransition>
+    <>
       <PageHeader
         title="服务器分布"
         subtitle={
@@ -322,70 +322,37 @@ export function MapPage() {
         }
         actions={
           <>
-            <Segmented label="地图视角" value={centerLon} onChange={setCenterLon} options={VIEWS} />
+            <Segmented aria-label="地图视角" value={centerLon} onChange={setCenterLon} options={VIEWS} />
             {/* 自动定位关闭时后端不会对外查询，「重新定位」点了也没有效果，原因已写在副标题里 */}
             {data.autoLookup && (
-              <Button variant="outline" onClick={() => refresh.mutate()} loading={refresh.isPending}>
-                {!refresh.isPending && <ArrowsClockwise size={15} />}
-                重新定位
+              // 窄屏只留图标：否则与视角切换挤占整行，标题被压成省略号
+              <Button
+                aria-label="重新定位"
+                className="max-sm:size-8 max-sm:px-0"
+                onClick={() => refresh.mutate()}
+                loading={refresh.isPending}
+              >
+                {!refresh.isPending && <ArrowsClockwise />}
+                <span className="max-sm:hidden">重新定位</span>
               </Button>
             )}
           </>
         }
       />
 
-      <StatStrip
-        items={[
-          {
-            label: '覆盖国家/地区',
-            value: loading ? '…' : data.countries.length,
-            hint: data.countries.slice(0, 3).map((c) => c.name).join('、') || '—',
-            icon: <GlobeHemisphereEast size={18} weight="duotone" />,
-            tone: '#14b8a6',
-          },
-          {
-            label: '城市 / 机房',
-            value: loading ? '…' : data.cityCount,
-            hint: `${data.locations.length} 个落点`,
-            icon: <Buildings size={18} weight="duotone" />,
-            tone: '#6366f1',
-          },
-          {
-            label: '已定位主机',
-            value: loading ? '…' : `${data.located.length} / ${total}`,
-            hint: data.unlocated.length ? `${data.unlocated.length} 台待标注` : '全部已定位',
-            icon: <MapPin size={18} weight="duotone" />,
-            tone: data.unlocated.length ? '#f59e0b' : '#22c55e',
-          },
-          {
-            label: '平均延迟',
-            value: data.avgLatency == null ? '—' : `${data.avgLatency} ms`,
-            hint: '网关 → SSH 服务响应',
-            icon: <Timer size={18} weight="duotone" />,
-            tone: data.avgLatency == null ? '#94a3b8' : latencyTone({ latency_ms: data.avgLatency }).color,
-          },
-          {
-            label: '最远落点',
-            value: fmtKm(data.farthest?.distanceKm),
-            hint: data.farthest ? `${data.farthest.city || data.farthest.country}` : '需要网关定位',
-            icon: <NavigationArrow size={18} weight="duotone" />,
-            tone: '#f43f5e',
-          },
-        ]}
-      />
+      <StatRow items={stats} loading={loading} />
 
       {data.geo.isError ? (
-        <Card>
-          <EmptyState
-            icon={<WarningCircle size={22} />}
-            title="位置数据加载失败"
-            description={(data.geo.error as Error).message}
-            action={<Button variant="outline" onClick={() => void data.geo.refetch()}>重试</Button>}
-          />
-        </Card>
+        <EmptyState
+          fill
+          icon={<WarningCircle size={20} />}
+          title="位置数据加载失败"
+          description={(data.geo.error as Error).message}
+          action={<Button onClick={() => void data.geo.refetch()}>重试</Button>}
+        />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <Card className="relative overflow-hidden p-0">
+        <PanelGrid className="xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Panel flush className="relative">
             {loading ? (
               <Skeleton className="aspect-[960/500] w-full rounded-none" />
             ) : (
@@ -408,64 +375,50 @@ export function MapPage() {
                 onSelect={setSelectedKey}
               >
                 <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-end gap-2">
-                  <div className="pointer-events-auto rounded-[10px] border border-border bg-surface/85 px-3 py-2 text-[11px] text-muted shadow-card backdrop-blur">
+                  <div className={`pointer-events-auto px-3 py-2 text-xs text-muted ${overlayClass}`}>
                     <p className="mb-1.5 font-medium text-text">服务器数量</p>
                     <div className="flex items-center gap-2">
                       {[1, 2, 3, 5].map((n) => (
                         <span key={n} className="inline-flex items-center gap-1">
-                          <span className="h-2.5 w-4 rounded-[3px]" style={{ background: countryFill(n) }} />
+                          <span className="h-2.5 w-4 rounded-sm" style={{ background: countryFill(n) }} />
                           {n === 5 ? '5+' : n}
                         </span>
                       ))}
                     </div>
                     <p className="mt-2 mb-1 font-medium text-text">延迟</p>
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      {[
-                        ['#22c55e', '≤80'],
-                        ['#14b8a6', '≤160'],
-                        ['#f59e0b', '≤260'],
-                        ['#f43f5e', '更高'],
-                      ].map(([color, label]) => (
-                        <span key={label} className="inline-flex items-center gap-1">
-                          <span className="size-2 rounded-full" style={{ background: color }} />
-                          {label}
+                      {LATENCY_LEGEND.map((item) => (
+                        <span key={item.label} className="inline-flex items-center gap-1">
+                          <span className="size-2 rounded-full" style={{ background: toneVar(item.tone) }} />
+                          {item.label}
                         </span>
                       ))}
                       {data.origin && (
                         <span className="inline-flex items-center gap-1">
-                          <span className="size-2 rotate-45 rounded-[1px] bg-[var(--accent-2)]" />
+                          <span className="size-2 rotate-45 rounded-sm bg-text" />
                           网关
                         </span>
                       )}
                     </div>
                   </div>
-                  <label className="pointer-events-auto inline-flex items-center gap-2 rounded-[10px] border border-border bg-surface/85 px-3 py-2 text-[11px] text-muted shadow-card backdrop-blur">
+                  <label className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-2 text-xs text-muted ${overlayClass}`}>
                     <Switch checked={showArcs} onCheckedChange={setShowArcs} aria-label="显示连线" />
                     连线
                   </label>
-                  <label className="pointer-events-auto inline-flex items-center gap-2 rounded-[10px] border border-border bg-surface/85 px-3 py-2 text-[11px] text-muted shadow-card backdrop-blur">
+                  <label className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-2 text-xs text-muted ${overlayClass}`}>
                     <Switch checked={includeArchived} onCheckedChange={setIncludeArchived} aria-label="包含已归档" />
                     含归档
                   </label>
                 </div>
 
-                <AnimatePresence>
-                  {selected && (
-                    <motion.div
-                      key={selected.key}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: 8 }}
-                      transition={{ duration: 0.18 }}
-                      className="absolute right-3 bottom-3 w-[300px] max-w-[calc(100%-1.5rem)] rounded-[12px] border border-border bg-surface/95 p-3.5 shadow-pop backdrop-blur"
-                    >
-                      <SelectedCard loc={selected} now={now} onClose={() => setSelectedKey(null)} latency={data.latencyById} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {selected && (
+                  <div className={`absolute right-3 bottom-3 w-[300px] max-w-[calc(100%-1.5rem)] p-3 ${overlayClass}`}>
+                    <SelectedCard loc={selected} now={now} onClose={() => setSelectedKey(null)} latency={data.latencyById} />
+                  </div>
+                )}
               </WorldMap>
             )}
-            <p className="border-t border-border px-4 py-2 text-[11px] text-faint">
+            <p className="border-t border-border px-4 py-2 text-xs text-faint">
               滚轮缩放 · 拖动平移 · 双击放大 · 点击落点查看详情。
               {data.autoLookup ? '位置由 ipwho.is 按公网 IP 推断，仅供参考；' : '位置均为手动标注；'}
               地图为示意图，不代表任何边界立场。
@@ -473,110 +426,100 @@ export function MapPage() {
                 <span className="mt-1 block text-warning">自动定位未启用（可在系统设置 → 运行配置中开启），可手动标注位置</span>
               )}
             </p>
-          </Card>
+          </Panel>
 
-          <Card className="flex max-h-[calc(100dvh-12rem)] min-h-[320px] flex-col p-0">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <div>
-                <h2 className="text-[14px] font-semibold text-text">地区分布</h2>
-                <p className="text-[12px] text-muted">点击地区在地图上定位</p>
-              </div>
-              <Badge variant="accent">{data.countries.length} 个地区</Badge>
-            </div>
-            <div className="flex-1 space-y-2 overflow-y-auto p-3">
-              {loading &&
-                Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-[72px] rounded-[10px]" />)}
-              {!loading && data.countries.length === 0 && (
-                <p className="px-2 py-8 text-center text-[13px] text-muted">还没有定位到任何主机</p>
-              )}
-              {data.countries.map((country) => {
-                const active = selected && country.locationKeys.includes(selected.key)
-                return (
-                  <button
-                    key={country.code || country.name}
-                    type="button"
-                    onClick={() => setSelectedKey(active ? null : country.locationKeys[0])}
-                    className={cn(
-                      'w-full rounded-[11px] border p-3 text-left transition-all duration-150',
-                      active
-                        ? 'border-accent/50 bg-accent-soft shadow-[0_0_0_3px_var(--accent-soft)]'
-                        : 'border-border bg-surface hover:border-border-strong hover:bg-surface-2/60',
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <CountryFlag code={country.code} className="h-[15px] w-5" />
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-text">{country.name}</span>
-                      <span className="text-[12px] text-muted tabular-nums">
-                        <b className="text-[15px] font-semibold text-text">{country.hosts.length}</b> 台
-                      </span>
-                    </div>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      <motion.div
-                        className="h-full rounded-full"
-                        style={{ background: 'linear-gradient(90deg, var(--accent), var(--accent-2))' }}
-                        initial={{ width: 0 }}
-                        animate={{ width: `${(country.hosts.length / maxCountry) * 100}%` }}
-                        transition={{ duration: 0.6, ease: 'easeOut' }}
-                      />
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {country.hosts.map((h) => (
-                        <span
-                          key={h.host_id}
-                          className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-text"
-                        >
-                          <span
-                            className="size-1.5 rounded-full"
-                            style={{ background: latencyTone(data.latencyById.get(h.host_id)).color }}
-                          />
-                          {h.host}
-                          {h.city && <span className="text-muted">· {h.city}</span>}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                )
-              })}
-
-              {data.unlocated.length > 0 && (
-                <div className="rounded-[11px] border border-dashed border-border-strong p-3">
-                  <p className="flex items-center gap-1.5 text-[12px] font-medium text-text">
-                    <MapPinLine size={14} className="text-warning" />
-                    待标注 {data.unlocated.length} 台
-                  </p>
-                  <ul className="mt-2 space-y-1">
-                    {data.unlocated.map((h) => (
-                      <li key={h.host_id} className="flex items-center justify-between gap-2 text-[12px]">
-                        <span className="min-w-0 truncate text-text" title={h.error}>
-                          {h.host}
-                          <span className="ml-1.5 text-muted">{h.source === 'private' ? '内网' : '定位失败'}</span>
-                        </span>
-                        <button type="button" className="shrink-0 font-medium text-accent hover:underline" onClick={() => openEdit(h)}>
-                          标注
-                        </button>
+          <Panel flush className="flex min-h-80 flex-col xl:min-h-0">
+            <PanelHeader
+              title="地区分布"
+              description="点击地区在地图上定位"
+              actions={<Badge>{data.countries.length} 个地区</Badge>}
+            />
+            {/* 宽屏下列表绝对定位：行高由左侧地图决定，列表在格内滚动，不把整行撑高 */}
+            <div className="relative min-h-0 flex-1">
+              <div className="overflow-y-auto xl:absolute xl:inset-0">
+                <ul className="divide-y divide-border border-b border-border">
+                  {loading &&
+                    Array.from({ length: 3 }, (_, i) => (
+                      <li key={i} className="px-4 py-2.5">
+                        <Skeleton className="h-12" />
                       </li>
                     ))}
-                  </ul>
-                </div>
-              )}
+                  {!loading && data.countries.length === 0 && (
+                    <li className="px-4 py-8 text-center text-sm text-muted">还没有定位到任何主机</li>
+                  )}
+                  {data.countries.map((country) => {
+                    const active = !!selected && country.locationKeys.includes(selected.key)
+                    return (
+                      <li key={country.code || country.name}>
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedKey(active ? null : country.locationKeys[0])}
+                          className="flex w-full flex-col gap-1.5 px-4 py-2.5 text-left transition-colors duration-100 hover:bg-bg aria-pressed:bg-accent-soft"
+                        >
+                          <span className="flex w-full items-center gap-2">
+                            <CountryFlag code={country.code} />
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium text-text">{country.name}</span>
+                            <span className="text-xs text-muted">
+                              <span className="text-sm font-semibold text-text">{country.hosts.length}</span> 台
+                            </span>
+                          </span>
+                          <span className="flex flex-wrap gap-1">
+                            {country.hosts.map((h) => (
+                              <Badge key={h.host_id} className="max-w-full">
+                                <span
+                                  aria-hidden
+                                  className="size-1.5 shrink-0 rounded-full"
+                                  style={{ background: toneVar(latencyTone(data.latencyById.get(h.host_id)).tone) }}
+                                />
+                                <span className="min-w-0 truncate text-text">{h.host}</span>
+                                {h.city && <span className="shrink-0">· {h.city}</span>}
+                              </Badge>
+                            ))}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+
+                {data.unlocated.length > 0 && (
+                  <div className="px-4 py-2.5">
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-text">
+                      <MapPinLine size={14} className="text-warning" />
+                      待标注 {data.unlocated.length} 台
+                    </p>
+                    <ul className="mt-1">
+                      {data.unlocated.map((h) => (
+                        <li key={h.host_id} className="flex items-center justify-between gap-2 py-0.5 text-xs">
+                          <span className="min-w-0 truncate text-text" title={h.error}>
+                            {h.host}
+                            <span className="ml-1.5 text-muted">{h.source === 'private' ? '内网' : '定位失败'}</span>
+                          </span>
+                          <Button variant="link" size="sm" className="min-h-6 shrink-0" onClick={() => openEdit(h)}>
+                            标注
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             </div>
-          </Card>
-        </div>
+          </Panel>
+        </PanelGrid>
       )}
 
-      <Card className="mt-4 overflow-hidden p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 md:px-6">
           <div>
-            <h2 className="text-[14px] font-semibold text-text">位置明细</h2>
-            <p className="text-[12px] text-muted">IP、运营商、当地时间与网络延迟；定位不准可手动标注</p>
+            <h2 className="text-sm font-semibold text-text">位置明细</h2>
+            <p className="text-xs text-muted">IP、运营商、当地时间与网络延迟；定位不准可手动标注</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             {data.origin && (
-              <p
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2/60 px-3 py-1 text-[12px] text-muted"
-                title="连线与距离都以这里为起点"
-              >
-                <Crosshair size={13} className="text-[var(--accent-2)]" />
+              <p className="inline-flex items-center gap-1.5 text-xs text-muted" title="连线与距离都以这里为起点">
+                <Crosshair size={14} className="text-text" />
                 {data.origin.source === 'manual' ? '网关位置（手动）：' : '网关出口：'}
                 <CountryFlag code={data.origin.country_code} />
                 <span className="text-text">{placeLabel(data.origin)}</span>
@@ -616,7 +559,7 @@ export function MapPage() {
           }}
           empty={
             <EmptyState
-              icon={<GlobeHemisphereEast size={22} />}
+              icon={<GlobeHemisphereEast size={20} />}
               title="还没有主机"
               description={
                 data.autoLookup
@@ -631,7 +574,7 @@ export function MapPage() {
             />
           }
         />
-      </Card>
+      </section>
 
       <Dialog
         open={editing != null}
@@ -755,7 +698,6 @@ export function MapPage() {
                         form: { ...editing.form, preset: '', [key]: event.target.value === '' ? NaN : Number(event.target.value) },
                       })
                     }
-                    className="tabular-nums"
                   />
                 )}
               </Field>
@@ -763,7 +705,7 @@ export function MapPage() {
           </div>
         )}
       </Dialog>
-    </PageTransition>
+    </>
   )
 }
 
@@ -784,36 +726,34 @@ function SelectedCard({
     <div>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-[14px] font-semibold text-text">
-            <CountryFlag code={loc.code} className="h-[15px] w-5" />
+          <p className="flex items-center gap-2 text-sm font-semibold text-text">
+            <CountryFlag code={loc.code} />
             <span className="truncate">{loc.city || loc.country}</span>
           </p>
-          <p className="mt-0.5 truncate text-[12px] text-muted">
+          <p className="mt-0.5 truncate text-xs text-muted">
             {[loc.region !== loc.city ? loc.region : '', loc.country].filter(Boolean).join(' · ')}
           </p>
         </div>
-        <button type="button" onClick={onClose} aria-label="关闭" className="rounded-[6px] p-1 text-muted hover:bg-surface-2 hover:text-text">
+        <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="关闭">
           <X size={14} />
-        </button>
+        </Button>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-        {[
-          { icon: <Clock size={13} />, label: '当地时间', value: t ? t.time : '—' },
-          { icon: <Timer size={13} />, label: '平均延迟', value: loc.latency != null ? `${loc.latency} ms` : '—' },
-          { icon: <NavigationArrow size={13} />, label: '距网关', value: fmtKm(loc.distanceKm) },
-        ].map((item) => (
-          <div key={item.label} className="rounded-[9px] bg-surface-2/70 px-1.5 py-2">
-            <p className="inline-flex items-center gap-1 text-[10.5px] text-muted">{item.icon}{item.label}</p>
-            <p className="mt-0.5 text-[13px] font-semibold text-text tabular-nums">{item.value}</p>
-          </div>
-        ))}
-      </div>
-      <ul className="mt-3 space-y-1.5">
+      <DescriptionList
+        className="mt-3"
+        layout="grid"
+        columns="grid-cols-3"
+        items={[
+          { label: '当地时间', value: t ? t.time : '—' },
+          { label: '平均延迟', value: loc.latency != null ? `${loc.latency} ms` : '—' },
+          { label: '距网关', value: fmtKm(loc.distanceKm) },
+        ]}
+      />
+      <ul className="mt-3 divide-y divide-border border-y border-border">
         {loc.hosts.map((h) => (
-          <li key={h.host_id} className="flex items-center gap-2 rounded-[9px] border border-border px-2.5 py-2">
+          <li key={h.host_id} className="flex items-center gap-2 py-2">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium text-text">{h.host}</span>
-              <span className="block truncate font-mono text-[11px] text-muted" title={h.isp}>
+              <span className="block truncate text-sm font-medium text-text">{h.host}</span>
+              <span className="block truncate font-mono text-xs text-muted" title={h.isp}>
                 {h.ip}
                 {h.isp && ` · ${h.isp}`}
               </span>
