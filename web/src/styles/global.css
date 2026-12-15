@@ -23,87 +23,129 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ── 设计令牌：浅色为默认，.dark 覆盖 ───────────────────────────── */
+/* 中性色与语义色与 MCP 卡片样式表（internal/mcpserver/apps/style.css）同源，品牌青绿取自 public/logo.svg */
 :root {
   color-scheme: light;
+  --shell-top: 3rem;
 
-  --bg: #f3f5f8;
   --surface: #ffffff;
-  --surface-2: #f0f2f5;
+  --bg: #f6f7f8;
+  --surface-2: #eff1f3;
   --border: #e3e6ea;
-  --border-strong: #c9ced5;
+  --border-strong: #828a94;
   --text: #17191c;
-  --muted: #5c6470;
-  --faint: #8f97a3;
+  --muted: #555c66;
+  --faint: #676e7a;
 
-  --accent: #0d9488;
-  --accent-hover: #0f766e;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
   --accent-fg: #ffffff;
-  --accent-soft: #0d948814;
 
-  --success: #16a34a;
-  --warning: #d97706;
-  --danger: #dc2626;
+  --success: #166534;
+  --warning: #a04a06;
+  --danger: #b91c1c;
   --danger-fg: #ffffff;
+  --info: #1d4ed8;
 
-  --chart-cpu: var(--accent);
-  --chart-mem: #818cf8;
-  --chart-load: #f59e0b;
-  --chart-disk: #f43f5e;
+  --chart-1: #0f766e;
+  --chart-2: #1d4ed8;
+  --chart-3: #b45309;
+  --chart-4: #be123c;
+  --chart-5: #6d28d9;
+  --chart-6: #0e7490;
+  --chart-7: #4d7c0f;
+  --chart-8: #57606a;
 
-  --accent-2: #6366f1;
-  --glow-1: #0d948814;
-  --glow-2: #6366f10f;
+  /* 日志与命令输出块：两个主题都是深底 */
+  --term-bg: #12151a;
+  --term-fg: #d7dce3;
+  --term-dim: #8a95a3;
+  /* 终端窗格头部状态点：在 7 套终端配色底上均 ≥3:1 */
+  --term-ok: #16a34a;
+  --term-warn: #d97706;
+  --term-fail: #f43f5e;
+  --term-idle: #7c8794;
 
-  --map-ocean-1: #f2f8fa;
-  --map-ocean-2: #e4eef3;
-  --map-land: #d3dce5;
-  --map-border: #f6f9fb;
-  --map-edge: #c9d6df;
-  --map-grid: #b8c8d466;
+  /* 仅 LogoTile，与 favicon 完全一致 */
+  --brand-from: #0d9488;
+  --brand-to: #2dd4bf;
+  --brand-ink: #ffffff;
 
-  --elev-card: 0 1px 2px #17191c0a, 0 6px 20px #17191c08;
-  --elev-pop: 0 6px 12px #17191c0d, 0 20px 44px #17191c17;
+  --map-ocean: var(--surface);
+  --map-land: #e2e6ea;
+  --map-border: var(--surface);
+  --map-grid: var(--border);
+
+  --scrim: rgb(15 17 20 / 0.45);
+
+  --elev-pop: 0 0 0 1px rgb(23 25 28 / 0.04), 0 2px 4px rgb(23 25 28 / 0.06), 0 10px 24px rgb(23 25 28 / 0.1);
+  --elev-dialog: 0 0 0 1px rgb(23 25 28 / 0.04), 0 8px 16px rgb(23 25 28 / 0.08), 0 28px 64px rgb(23 25 28 / 0.18);
 }
 
 .dark {
   color-scheme: dark;
 
-  --bg: #090b0f;
-  --surface: #111419;
-  --surface-2: #1a1e25;
+  --surface: #12151a;
+  --bg: #0d0f13;
+  --surface-2: #1b2027;
   --border: #262b33;
-  --border-strong: #353c46;
+  --border-strong: #6c7581;
   --text: #e6e9ed;
-  --muted: #8b94a1;
-  --faint: #5c6470;
+  --muted: #9aa2ad;
+  --faint: #7d8794;
 
   --accent: #2dd4bf;
   --accent-hover: #5eead4;
   --accent-fg: #042f2a;
-  --accent-soft: #2dd4bf1a;
 
   --success: #4ade80;
   --warning: #fbbf24;
   --danger: #f87171;
   --danger-fg: #2b0808;
+  --info: #60a5fa;
 
-  --accent-2: #818cf8;
-  --glow-1: #2dd4bf12;
-  --glow-2: #818cf810;
+  --chart-1: #2dd4bf;
+  --chart-2: #60a5fa;
+  --chart-3: #fbbf24;
+  --chart-4: #fb7185;
+  --chart-5: #a78bfa;
+  --chart-6: #22d3ee;
+  --chart-7: #a3e635;
+  --chart-8: #94a3b8;
 
-  --map-ocean-1: #101b24;
-  --map-ocean-2: #0a1118;
-  --map-land: #222c38;
-  --map-border: #0c1219;
-  --map-edge: #1f2a35;
-  --map-grid: #2a384566;
+  --term-bg: #0b0d10;
 
-  --elev-card: 0 1px 2px #0000004d, 0 6px 20px #00000040;
-  --elev-pop: 0 6px 12px #00000059, 0 20px 44px #00000073;
+  --map-land: #232830;
+
+  --scrim: rgb(0 0 0 / 0.6);
+
+  --elev-pop: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 24px rgb(0 0 0 / 0.5);
+  --elev-dialog: 0 8px 16px rgb(0 0 0 / 0.45), 0 28px 64px rgb(0 0 0 / 0.6);
+}
+
+/* 派生淡色：两个主题共用同一套公式 */
+:root,
+.dark {
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 12%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --neutral-soft: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --shell-top: 0px;
+  }
 }
 
 /* ── Tailwind token 映射（inline：直接引用上面的 CSS 变量） ───────── */
 @theme inline {
+  /* 清空 Tailwind 原生色板：颜色类只能用下面这些令牌 */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -119,20 +161,66 @@
   --color-accent-soft: var(--accent-soft);
 
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --color-danger-fg: var(--danger-fg);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-scrim: var(--scrim);
+
+  --color-term-bg: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-dim: var(--term-dim);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
 
   --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
     'Noto Sans SC', sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* 圆角体系：容器 12px / 控件 8px / badge 全圆；不引入第三种 */
-  --radius-container: 12px;
-  --radius-control: 8px;
+  /* 字号七档，不引入第八档 */
+  --text-*: initial;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
 
-  --shadow-card: var(--elev-card);
+  /* 圆角三档，同心：外 = 内 + 内边距 */
+  --radius-*: initial;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* 阴影只表示浮起：浮层 pop，对话框 dialog */
+  --shadow-*: initial;
   --shadow-pop: var(--elev-pop);
+  --shadow-dialog: var(--elev-dialog);
+}
+
+/* 外壳下的满高：桌面端无顶栏，窄屏减去 48px 顶条 */
+@utility h-shell {
+  height: calc(100dvh - var(--shell-top));
 }
 
 @layer base {
@@ -146,14 +234,12 @@
 
   body {
     margin: 0;
-    background-color: var(--bg);
-    /* 两团极淡的品牌色光晕：让大面积留白不至于死板，又不抢内容 */
-    background-image:
-      radial-gradient(1100px 560px at 100% -8%, var(--glow-1), transparent 62%),
-      radial-gradient(900px 520px at -10% 108%, var(--glow-2), transparent 60%);
-    background-attachment: fixed;
+    background-color: var(--surface);
     color: var(--text);
     font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -168,12 +254,7 @@
     background: var(--accent-soft);
   }
 
-  /* 数字场景统一等宽数字 */
-  .tabular {
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* 细滚动条，跟随主题 */
+  /* 细滚动条：透明边框 + content-box，不假设底色 */
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -183,36 +264,60 @@
   }
   ::-webkit-scrollbar-thumb {
     background: var(--border-strong);
-    border: 3px solid var(--bg);
+    border: 3px solid transparent;
+    background-clip: content-box;
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--faint);
+    background-clip: content-box;
   }
 }
 
-/* 页面标题图标：品牌色双色渐变底 + 内描边 */
-.page-header-icon {
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--accent) 20%, transparent), color-mix(in oklab, var(--accent-2) 14%, transparent));
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--accent) 26%, transparent),
-    0 6px 18px -8px color-mix(in oklab, var(--accent) 55%, transparent);
+/* 图片预览的透明棋盘底 */
+.checkerboard {
+  background: repeating-conic-gradient(var(--surface-2) 0% 25%, transparent 0% 50%) 0 0 / 22px 22px;
+}
+
+/* ── 终端窗格：--pane-bg / --pane-fg 由窗格元素按当前终端配色内联给出 ── */
+.term-pane {
+  background: var(--pane-bg);
+  color: var(--pane-fg);
+}
+.term-pane-header {
+  background: color-mix(in srgb, var(--pane-fg) 6%, var(--pane-bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--pane-fg) 12%, var(--pane-bg));
+  color: color-mix(in srgb, var(--pane-fg) 80%, var(--pane-bg));
+}
+.term-pane-dim {
+  color: color-mix(in srgb, var(--pane-fg) 55%, var(--pane-bg));
+}
+.term-pane-btn {
+  color: color-mix(in srgb, var(--pane-fg) 65%, var(--pane-bg));
+}
+.term-pane-btn:hover {
+  background: color-mix(in srgb, var(--pane-fg) 12%, var(--pane-bg));
+  color: var(--pane-fg);
+}
+.term-pane-overlay {
+  background: color-mix(in srgb, var(--pane-fg) 10%, var(--pane-bg));
+  border: 1px solid color-mix(in srgb, var(--pane-fg) 22%, var(--pane-bg));
+  color: var(--pane-fg);
+}
+.term-pane-drop {
+  border-color: color-mix(in srgb, var(--pane-fg) 50%, var(--pane-bg));
+  background: color-mix(in srgb, var(--pane-fg) 8%, var(--pane-bg));
 }
 
 /* ── 世界地图 ── */
 .map-country {
   stroke: none;
-  transition: fill 0.3s ease, filter 0.15s ease;
-}
-.map-country:hover {
-  filter: brightness(1.06) saturate(1.15);
+  transition: fill 0.2s ease;
 }
 .map-country-active {
   stroke: var(--accent);
   stroke-width: 0.8;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 6px color-mix(in oklab, var(--accent) 50%, transparent));
 }
 .map-label {
   fill: var(--text);
@@ -220,62 +325,6 @@
   paint-order: stroke;
   stroke-linejoin: round;
 }
-@keyframes map-pulse {
-  0% { transform: scale(0.35); opacity: 0.55; }
-  100% { transform: scale(1.25); opacity: 0; }
-}
-.map-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: map-pulse 2.6s ease-out infinite;
-  pointer-events: none;
-}
-@keyframes map-dash {
-  to { stroke-dashoffset: -32; }
-}
-.map-arc {
-  stroke-dasharray: 3 5;
-  animation: map-dash 1.8s linear infinite;
-}
-
-/* ── 登录页左侧品牌区 ── */
-.login-brand {
-  background:
-    radial-gradient(900px 600px at 0% 0%, #0f766e 0%, transparent 60%),
-    radial-gradient(800px 600px at 100% 100%, #3730a3 0%, transparent 60%),
-    #06131a;
-}
-.login-grid {
-  background-image:
-    linear-gradient(#ffffff0d 1px, transparent 1px),
-    linear-gradient(90deg, #ffffff0d 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse at 30% 40%, #000 30%, transparent 75%);
-}
-@keyframes login-caret {
-  50% { opacity: 0; }
-}
-.login-caret {
-  animation: login-caret 1s steps(1) infinite;
-}
-
-/* 概览页横幅：品牌渐变 + 右侧渐隐的点阵 */
-.dashboard-hero {
-  background:
-    radial-gradient(620px 240px at 0% 0%, color-mix(in oklab, var(--accent) 20%, transparent), transparent 70%),
-    radial-gradient(560px 260px at 100% 100%, color-mix(in oklab, var(--accent-2) 18%, transparent), transparent 70%),
-    linear-gradient(120deg, color-mix(in oklab, var(--accent) 5%, transparent), transparent 60%);
-}
-.dashboard-hero::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
-  background-size: 18px 18px;
-  mask-image: linear-gradient(90deg, transparent 35%, #000 100%);
-  opacity: 0.45;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

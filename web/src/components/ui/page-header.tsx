@@ -1,38 +1,13 @@
-import type { Icon } from '@phosphor-icons/react'
-import { useLocation } from 'react-router-dom'
-import { navItemForPath } from '@/components/layout/nav-items'
-
-/**
- * 页面标题：图标取自导航定义（与侧边栏同一个），各页面无需各自传入，
- * 保证标题区与导航永远是同一套视觉语言。
- */
-export function PageHeader({
-  title,
-  subtitle,
-  actions,
-  icon,
-}: {
-  title: string
-  subtitle?: string
-  actions?: React.ReactNode
-  icon?: Icon
-}) {
-  const { pathname } = useLocation()
-  const Glyph = icon ?? navItemForPath(pathname)?.icon
+/** 页头：满幅、底部发丝线；标题是页面唯一的 h1 */
+export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3.5">
-        {Glyph && (
-          <span className="page-header-icon grid size-11 shrink-0 place-items-center rounded-[13px] text-accent">
-            <Glyph size={22} weight="duotone" />
-          </span>
-        )}
-        <div className="min-w-0 space-y-0.5">
-          <h1 className="truncate text-[21px] leading-7 font-semibold tracking-tight text-text">{title}</h1>
-          {subtitle && <p className="truncate text-[13px] text-muted">{subtitle}</p>}
-        </div>
+    <header className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5 md:px-6">
+      {/* basis-40：按钮多时先整体换行，不把标题挤成省略号 */}
+      <div className="min-w-0 flex-1 basis-40">
+        <h1 className="truncate text-lg font-semibold text-text">{title}</h1>
+        {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </div>
+    </header>
   )
 }

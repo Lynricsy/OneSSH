@@ -1,6 +1,6 @@
 import { X } from '@phosphor-icons/react'
 import { AnimatePresence, motion } from 'motion/react'
-import { popTransition } from '@/lib/motion'
+import { popIn, popOut } from '@/lib/motion'
 import { Button } from './button'
 
 /**
@@ -31,27 +31,16 @@ export function SelectionBar({
             className="fixed bottom-6 left-1/2 z-40"
             // x 走 style 而不是 -translate-x-1/2：motion 会覆写 transform 属性
             style={{ x: '-50%' }}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
-            transition={popTransition}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0, transition: popIn }}
+            exit={{ opacity: 0, y: 8, transition: popOut }}
           >
-            <div className="flex items-center gap-2 rounded-full border border-border bg-surface py-1.5 pr-1.5 pl-4 shadow-pop">
-              <span
-                aria-hidden="true"
-                className="text-[13px] whitespace-nowrap text-muted tabular-nums"
-              >
+            <div className="flex h-10 items-center gap-2 rounded-lg border border-border bg-surface pr-1 pl-3 shadow-pop">
+              <span aria-hidden="true" className="text-sm whitespace-nowrap text-muted">
                 已选 {count} 项
               </span>
               {children}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label="清除选择"
-                title="清除选择"
-                onClick={onClear}
-              >
+              <Button variant="ghost" size="icon-sm" aria-label="清除选择" title="清除选择" onClick={onClear}>
                 <X size={14} />
               </Button>
             </div>

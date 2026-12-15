@@ -8,10 +8,10 @@ import type { ApiError } from '@/api/client'
 import { useHosts } from '@/api/queries'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
-import { PageTransition } from '@/components/ui/page-transition'
+import { Segmented } from '@/components/ui/segmented'
+import { Skeleton } from '@/components/ui/skeleton'
 import { ChmodDialog, ConflictDialog, PromptDialog, PropertiesDialog, TransferDialog, type ChmodState, type ConflictState, type PromptState, type TransferDialogState } from '@/components/files/file-dialogs'
 import { FileEditor, FilePreview, isPreviewable, type EditorTarget, type PreviewTarget } from '@/components/files/file-viewer'
 import { FilePane, newTab, type PaneModel } from '@/components/files/file-pane'
@@ -22,6 +22,7 @@ import { cn } from '@/lib/cn'
 import { kindOf } from '@/lib/file-types'
 
 type Layout = { dual: boolean; vertical: boolean; focus: 0 | 1; panes: [PaneModel, PaneModel] }
+type LayoutMode = 'single' | 'columns' | 'rows'
 const STORAGE = 'onessh-files-v2'
 
 /** 缓存里的单个面板是否结构完整：标签页字段类型都对、active 是字符串（不在列表里的 active 会在修复时回落到第一个） */
@@ -404,16 +405,27 @@ export function FilesPage() {
 
   const recentDirs = useCallback((hostId: number) => [...new Set([...(bookmarks[hostId] ?? []), ...(recent.current[hostId] ?? [])])].slice(0, 10), [bookmarks])
 
-  if (isLoading) return <div className="h-[60vh] animate-pulse rounded-[16px] bg-surface-2/60" />
+  if (isLoading) {
+    return (
+      <div className="flex h-shell flex-col gap-4 px-4 py-5 md:px-6">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="min-h-0 flex-1" />
+      </div>
+    )
+  }
   if (!activeHosts.length || !layout) {
     return (
-      <PageTransition>
+      <>
         <PageHeader title="文件管理" subtitle="多服务器 SFTP 文件管理" />
-        <Card>
-          <EmptyState icon={<FolderOpen size={22} />} title="还没有可用的主机" description="添加主机后即可在这里浏览和管理服务器文件。" action={<Button variant="primary" onClick={() => navigateTo('/hosts?new=1')}>添加主机</Button>} />
-        </Card>
-      </PageTransition>
+        <EmptyState fill icon={<FolderOpen size={20} />} title="还没有可用的主机" description="添加主机后即可在这里浏览和管理服务器文件。" action={<Button variant="primary" onClick={() => navigateTo('/hosts?new=1')}>添加主机</Button>} />
+      </>
     )
+  }
+
+  const mode: LayoutMode = !layout.dual ? 'single' : layout.vertical ? 'rows' : 'columns'
+  const setMode = (next: LayoutMode) => {
+    if (next === 'single') setLayout({ ...layout, dual: false, focus: 0 })
+    else setLayout({ ...layout, dual: true, vertical: next === 'rows' })
   }
 
   const setPane = (i: 0 | 1) => (next: PaneModel) =>
@@ -426,31 +438,24 @@ export function FilesPage() {
 
   return (
     <FilesContext.Provider value={actions}>
-      <div className="flex h-[calc(100dvh-7rem)] min-h-[520px] flex-col">
+      <div className="flex h-shell min-h-[520px] flex-col">
         <PageHeader
           title="文件管理"
           subtitle="多服务器标签页 · 拖拽 / 复制粘贴跨服务器传输 · 在线预览与编辑"
           actions={
-            <div className="inline-flex rounded-[10px] border border-border bg-surface-2 p-0.5">
-              {[
-                { label: '单栏', icon: <SquareHalf size={15} />, active: !layout.dual, run: () => setLayout({ ...layout, dual: false, focus: 0 }) },
-                { label: '左右双栏', icon: <Columns size={15} />, active: layout.dual && !layout.vertical, run: () => setLayout({ ...layout, dual: true, vertical: false }) },
-                { label: '上下双栏', icon: <Rows size={15} />, active: layout.dual && layout.vertical, run: () => setLayout({ ...layout, dual: true, vertical: true }) },
-              ].map((b) => (
-                <button
-                  key={b.label}
-                  type="button"
-                  onClick={b.run}
-                  className={cn('inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-[12px] font-medium transition-all', b.active ? 'bg-surface text-text shadow-card' : 'text-muted hover:text-text')}
-                >
-                  {b.icon}
-                  {b.label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              aria-label="面板布局"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'single', label: <><SquareHalf size={14} />单栏</> },
+                { value: 'columns', label: <><Columns size={14} />左右双栏</> },
+                { value: 'rows', label: <><Rows size={14} />上下双栏</> },
+              ]}
+            />
           }
         />
-        <div className={cn('grid min-h-0 flex-1 gap-3', layout.dual && (layout.vertical ? 'grid-rows-2' : 'lg:grid-cols-2 max-lg:grid-rows-2'))}>
+        <div className={cn('grid min-h-0 flex-1 gap-px bg-border', layout.dual && (layout.vertical ? 'grid-rows-2' : 'lg:grid-cols-2 max-lg:grid-rows-2'))}>
           {([0, 1] as const).slice(0, layout.dual ? 2 : 1).map((i) => (
             <FilePane
               key={i}

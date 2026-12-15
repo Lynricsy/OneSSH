@@ -1,16 +1,12 @@
 import {
-  Archive,
   CaretUp,
   ChartLine,
   DotsThree,
   FolderOpen,
   GlobeHemisphereEast,
   HardDrives,
-  Key,
-  LockKey,
   MagnifyingGlass,
   Plus,
-  Pulse,
   Terminal,
   UploadSimple,
 } from '@phosphor-icons/react'
@@ -33,15 +29,13 @@ import type { Host, HostPayload } from '@/api/types'
 import { HostConnection } from '@/components/host-connection'
 import { InlineKeyUpload } from '@/components/inline-key-upload'
 import { LocationCell } from '@/components/location-cell'
-import { StatStrip } from '@/components/ui/stat-strip'
 import { isLocated, useServerLocations } from '@/lib/use-locations'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
-import { Badge, Dot } from '@/components/ui/badge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Code } from '@/components/ui/code'
 import { DataTable, type Column } from '@/components/ui/data-table'
+import { DescriptionList } from '@/components/ui/description-list'
 import { Dialog } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -53,14 +47,14 @@ import {
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { PageHeader } from '@/components/ui/page-header'
-import { PageTransition } from '@/components/ui/page-transition'
 import { Select } from '@/components/ui/select'
 import { SelectionBar } from '@/components/ui/selection-bar'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SettingRow } from '@/components/ui/setting-row'
+import { StatRow } from '@/components/ui/stat-row'
 import { Switch } from '@/components/ui/switch'
+import { Toolbar } from '@/components/ui/toolbar'
 import { cn } from '@/lib/cn'
 
 type ConfirmState =
@@ -131,10 +125,9 @@ const FingerprintCell = ({ host }: { host: Host }) =>
       {host.hostkey_fp}
     </Code>
   ) : (
-    <span className="inline-flex items-center gap-2 text-[12px] text-muted">
-      <Dot className="bg-warning" />
+    <Badge appearance="plain" variant="warning" dot className="text-muted">
       待首次信任
-    </span>
+    </Badge>
   )
 
 /**
@@ -142,24 +135,21 @@ const FingerprintCell = ({ host }: { host: Host }) =>
  * 归档主机的开关配置仍保留，但轮询已停，统一压成灰点，不让「启用」暗示仍在采集。
  */
 const MonitorCell = ({ host }: { host: Host }) => (
-  <span
-    className={cn(
-      'inline-flex items-center gap-2 text-[12px]',
-      host.archived ? 'text-faint' : 'text-muted',
-    )}
+  <Badge
+    appearance="plain"
+    variant={host.monitor_enabled && !host.archived ? 'accent' : 'default'}
+    dot
+    className={host.archived ? 'text-faint' : 'text-muted'}
     title={host.archived && host.monitor_enabled ? '归档期间不采集，取消归档后恢复' : undefined}
   >
-    <Dot className={host.monitor_enabled && !host.archived ? 'bg-accent' : 'bg-border-strong'} />
     {!host.monitor_enabled ? '关闭' : host.archived ? '已暂停' : '启用'}
-  </span>
+  </Badge>
 )
 
 /** 主机名 + 归档标记：桌面表格与移动卡片共用，徽章固定宽度、不随长名被截断 */
 const HostName = ({ host }: { host: Host }) => (
   <div className="flex min-w-0 items-center gap-2">
-    <span
-      className={cn('truncate leading-5 font-medium', host.archived ? 'text-muted' : 'text-text')}
-    >
+    <span className={cn('truncate font-medium', host.archived ? 'text-muted' : 'text-text')}>
       {host.name}
     </span>
     {host.archived && <Badge className="shrink-0">已归档</Badge>}
@@ -171,15 +161,12 @@ const TagsCell = ({ host }: { host: Host }) =>
   host.tags.length > 0 ? (
     <span className="flex flex-wrap items-center gap-1">
       {host.tags.map((tag) => (
-        <Badge key={tag} variant="accent">
-          {tag}
-        </Badge>
+        <Badge key={tag}>{tag}</Badge>
       ))}
     </span>
   ) : (
-    <span className="text-muted">—</span>
+    <span className="text-faint">—</span>
   )
-
 
 export function HostsPage() {
   const hosts = useHosts()
@@ -316,8 +303,8 @@ export function HostsPage() {
   const hostMenu = (host: Host) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`${host.name} 操作`}>
-          <DotsThree size={18} weight="bold" />
+        <Button variant="ghost" size="icon-sm" aria-label={`${host.name} 操作`}>
+          <DotsThree />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -409,9 +396,7 @@ export function HostsPage() {
       title: '认证',
       className: 'w-[112px]',
       render: (host) => (
-        <span className="text-[13px] text-muted">
-          {host.auth_type === 'key' ? 'SSH 密钥' : '密码'}
-        </span>
+        <span className="text-muted">{host.auth_type === 'key' ? 'SSH 密钥' : '密码'}</span>
       ),
     },
     {
@@ -456,12 +441,13 @@ export function HostsPage() {
 
   const emptyState = (
     <EmptyState
-      icon={<HardDrives size={22} />}
+      fill
+      icon={<HardDrives />}
       title="还没有 SSH 主机"
       description="添加主机后即可使用终端、文件与指标。"
       action={
         <Button variant="primary" onClick={openCreate}>
-          <Plus size={15} />
+          <Plus />
           添加主机
         </Button>
       }
@@ -470,12 +456,12 @@ export function HostsPage() {
 
   const noMatchState = (
     <EmptyState
-      icon={<MagnifyingGlass size={22} />}
+      fill
+      icon={<MagnifyingGlass />}
       title="没有匹配过滤条件的主机"
       description="换个关键词，或放宽标签、认证、监控与归档筛选。"
       action={
         <Button
-          variant="outline"
           onClick={() => {
             setQuery('')
             setFilterTags([])
@@ -491,73 +477,67 @@ export function HostsPage() {
   )
 
   return (
-    <PageTransition>
+    <>
       <PageHeader
         title="主机"
         subtitle="SSH 目标、认证方式与 TOFU 指纹"
         actions={
           <Button variant="primary" onClick={openCreate}>
-            <Plus size={15} />
+            <Plus />
             添加主机
           </Button>
         }
       />
 
-      <StatStrip
+      <StatRow
+        loading={hosts.isLoading}
         items={[
           {
             label: '在役主机',
             value: hostStats.active,
             hint: hostStats.archived ? `另有 ${hostStats.archived} 台已归档` : '没有归档主机',
-            icon: <HardDrives size={18} weight="duotone" />,
-            tone: '#14b8a6',
             onClick: () => setFilterArchived('active'),
+            active: filterArchived === 'active',
           },
           {
             label: '密钥认证',
             value: hostStats.key,
             hint: `${hostStats.password} 台使用密码`,
-            icon: <Key size={18} weight="duotone" />,
-            tone: '#6366f1',
             onClick: () => setFilterAuth('key'),
+            active: filterAuth === 'key',
           },
           {
             label: '资源监控',
             value: hostStats.monitored,
             hint: hostStats.active ? `覆盖 ${Math.round((hostStats.monitored / hostStats.active) * 100)}%` : '—',
-            icon: <Pulse size={18} weight="duotone" />,
-            tone: '#22c55e',
             onClick: () => setFilterMonitor('on'),
+            active: filterMonitor === 'on',
           },
           {
             label: '待首次信任',
             value: hostStats.pending,
             hint: hostStats.pending ? '点「测试」完成 TOFU 指纹固定' : '指纹全部已固定',
-            icon: <LockKey size={18} weight="duotone" />,
-            tone: hostStats.pending ? '#f59e0b' : '#94a3b8',
+            tone: hostStats.pending ? 'warning' : 'default',
           },
           {
             label: '分布地区',
             value: geo.countries.length,
             hint: geo.avgLatency != null ? `平均延迟 ${geo.avgLatency} ms` : `${geo.cityCount} 座城市`,
-            icon: <GlobeHemisphereEast size={18} weight="duotone" />,
-            tone: '#0ea5e9',
             onClick: () => navigate('/map'),
           },
           {
             label: '已归档',
             value: hostStats.archived,
             hint: '保留配置，退出监控与 MCP',
-            icon: <Archive size={18} weight="duotone" />,
-            tone: '#94a3b8',
             onClick: () => setFilterArchived('archived'),
+            active: filterArchived === 'archived',
           },
         ]}
       />
 
-      {/* 一份过滤条同时驱动桌面表格与移动端卡片；窄屏下各项整行堆叠 */}
-      <Card className="mb-4 flex flex-wrap items-center gap-2 p-2.5">
-        <div className="min-w-0 flex-1 sm:min-w-[200px]">
+      {/* 一份过滤条同时驱动桌面表格与移动端行卡；窄屏下各项整行堆叠 */}
+      <Toolbar>
+        <div className="w-full sm:w-64">
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -622,91 +602,50 @@ export function HostsPage() {
             { value: 'all', label: '全部主机' },
           ]}
         />
-      </Card>
+      </Toolbar>
 
-      <Card className="hidden md:block">
-        <DataTable
-          columns={columns}
-          rows={filtered}
-          rowKey={(host) => host.id}
-          loading={hosts.isLoading}
-          empty={narrowedToNothing ? noMatchState : emptyState}
-          selection={{ selected, onChange: setSelected }}
-        />
-      </Card>
-
-      <div className="space-y-3 md:hidden">
-        {hosts.isLoading ? (
-          Array.from({ length: 3 }, (_, index) => (
-            <Card key={index} className="space-y-3 p-4">
-              <Skeleton className="h-5 w-2/5" />
-              <Skeleton className="h-4 w-3/5" />
-              <Skeleton className="h-8 w-full" />
-            </Card>
-          ))
-        ) : filtered.length ? (
-          filtered.map((host) => (
-            <Card
-              key={host.id}
-              className={cn('min-w-0 p-4', selected.has(host.id) && 'border-accent')}
-            >
-              <div className="flex min-w-0 items-start justify-between gap-2">
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <Checkbox
-                    className="mt-1"
-                    checked={selected.has(host.id)}
-                    onCheckedChange={() =>
-                      setSelected((prev) => {
-                        const next = new Set(prev)
-                        if (next.has(host.id)) next.delete(host.id)
-                        else next.add(host.id)
-                        return next
-                      })
-                    }
-                    aria-label={`选择主机 ${host.name}`}
-                  />
-                  <div className="min-w-0 pt-0.5">
-                    <HostName host={host} />
-                    <HostConnection host={host} />
-                  </div>
-                </div>
-                {hostMenu(host)}
+      <DataTable
+        columns={columns}
+        rows={filtered}
+        rowKey={(host) => host.id}
+        loading={hosts.isLoading}
+        empty={narrowedToNothing ? noMatchState : emptyState}
+        selection={{ selected, onChange: setSelected, label: (host) => `选择主机 ${host.name}` }}
+        renderCard={(host) => (
+          <div className="space-y-3">
+            <div className="flex min-w-0 items-start justify-between gap-2">
+              <div className="min-w-0">
+                <HostName host={host} />
+                <HostConnection host={host} />
               </div>
-              {/* 窄屏没有表头，用定值标签列把属性对齐成一张迷你规格表 */}
-              <dl className="mt-3 grid grid-cols-[52px_minmax(0,1fr)] items-center gap-y-2 text-[12px]">
-                <dt className="text-muted">认证</dt>
-                <dd className="text-text">{host.auth_type === 'key' ? 'SSH 密钥' : '密码'}</dd>
-                <dt className="text-muted">标签</dt>
-                <dd className="min-w-0">
-                  <TagsCell host={host} />
-                </dd>
-                <dt className="text-muted">跳板</dt>
-                <dd className="text-text">
-                  {hosts.data?.find((item) => item.id === host.jump_host_id)?.name ?? '直连'}
-                </dd>
-                <dt className="text-muted">指纹</dt>
-                <dd className="min-w-0">
-                  <FingerprintCell host={host} />
-                </dd>
-                <dt className="text-muted">监控</dt>
-                <dd>
-                  <MonitorCell host={host} />
-                </dd>
-              </dl>
-              <Button
-                className="mt-4 w-full"
-                variant="outline"
-                loading={testingId === host.id}
-                onClick={() => void test(host)}
-              >
-                测试连接
-              </Button>
-            </Card>
-          ))
-        ) : (
-          <Card className="p-4">{narrowedToNothing ? noMatchState : emptyState}</Card>
+              {hostMenu(host)}
+            </div>
+            {/* 窄屏没有表头，用键值清单把属性对齐成一张迷你规格表 */}
+            <DescriptionList
+              layout="grid"
+              columns="grid-cols-2"
+              items={[
+                { label: '认证', value: host.auth_type === 'key' ? 'SSH 密钥' : '密码' },
+                {
+                  label: '跳板',
+                  value: hosts.data?.find((item) => item.id === host.jump_host_id)?.name ?? '直连',
+                },
+                { label: '标签', value: <TagsCell host={host} /> },
+                { label: '监控', value: <MonitorCell host={host} /> },
+                { label: '指纹', value: <FingerprintCell host={host} /> },
+              ]}
+            />
+            <Button
+              size="sm"
+              className="w-full"
+              loading={testingId === host.id}
+              onClick={() => void test(host)}
+            >
+              测试连接
+            </Button>
+          </div>
         )}
-      </div>
+      />
 
       <Dialog
         open={dialogOpen}
@@ -859,14 +798,10 @@ export function HostsPage() {
                 />
               )}
               {(keys.data?.length ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen((open) => !open)}
-                  className="inline-flex items-center gap-1.5 rounded-[6px] px-1 py-0.5 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover"
-                >
-                  {uploadOpen ? <CaretUp size={13} /> : <UploadSimple size={13} />}
+                <Button type="button" variant="link" size="sm" onClick={() => setUploadOpen((open) => !open)}>
+                  {uploadOpen ? <CaretUp size={14} /> : <UploadSimple size={14} />}
                   {uploadOpen ? '收起上传' : '没有合适的密钥？上传私钥文件'}
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -948,18 +883,19 @@ export function HostsPage() {
             )}
           </Field>
 
-          {/* 开关不是会报错的字段，改用一块 surface-2 行：说明与控件同一行，也给表单收了个尾 */}
+          {/* 开关不是会报错的字段：说明与控件同一行的设置行，也给表单收了个尾 */}
           <Controller
             name="monitor_enabled"
             control={control}
             render={({ field }) => (
-              <div className="flex items-center justify-between gap-4 rounded-[8px] bg-surface-2 px-3 py-2.5 sm:col-span-6">
-                <div className="space-y-0.5">
-                  <Label htmlFor={monitorId}>资源监控</Label>
-                  <p className="text-[12px] text-muted">定期采集 CPU、内存、负载与磁盘</p>
-                </div>
-                <Switch id={monitorId} checked={field.value} onCheckedChange={field.onChange} />
-              </div>
+              <SettingRow
+                framed
+                className="sm:col-span-6"
+                label="资源监控"
+                description="定期采集 CPU、内存、负载与磁盘"
+                htmlFor={monitorId}
+                control={<Switch id={monitorId} checked={field.value} onCheckedChange={field.onChange} />}
+              />
             )}
           />
         </form>
@@ -1019,6 +955,6 @@ export function HostsPage() {
           setSelected(new Set(failedIds))
         }}
       />
-    </PageTransition>
+    </>
   )
 }

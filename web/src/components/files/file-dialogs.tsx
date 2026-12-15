@@ -3,11 +3,15 @@ import { ArrowRight, Copy as CopyIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { Host } from '@/api/types'
 import type { Conflict, FsEntry } from '@/api/fs'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DescriptionList, type DescriptionItem } from '@/components/ui/description-list'
 import { Dialog } from '@/components/ui/dialog'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { OptionCards } from '@/components/ui/option-cards'
 import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/cn'
 import { formatMtime, formatSize, iconOf } from '@/lib/file-types'
@@ -95,22 +99,16 @@ function PromptDialogBody({ state, lastState, onClose }: { state: PromptState; l
     >
       <div className="space-y-3">
         {view?.extra === 'archive-format' && (
-          <div className="grid grid-cols-2 gap-2">
-            {(['tar.gz', 'zip'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => pickFormat(f)}
-                className={cn(
-                  'rounded-[10px] border px-3 py-2 text-left text-[13px] transition-colors',
-                  format === f ? 'border-accent bg-accent-soft text-text' : 'border-border text-muted hover:bg-surface-2',
-                )}
-              >
-                <b className="font-semibold">.{f}</b>
-                <span className="block text-[11px] text-muted">{f === 'zip' ? '需要目标主机安装 zip' : 'Linux 自带，推荐'}</span>
-              </button>
-            ))}
-          </div>
+          <OptionCards
+            aria-label="压缩格式"
+            value={format}
+            onChange={pickFormat}
+            options={(['tar.gz', 'zip'] as const).map((f) => ({
+              value: f,
+              title: `.${f}`,
+              description: f === 'zip' ? '需要目标主机安装 zip' : 'Linux 自带，推荐',
+            }))}
+          />
         )}
         <Field label={view?.label ?? ''}>
           {(id) => (
@@ -198,13 +196,13 @@ export function ChmodDialog({ state, onClose }: { state: ChmodState; onClose: ()
       }
     >
       <div className="space-y-4">
-        <div className="overflow-hidden rounded-[10px] border border-border">
-          <table className="w-full text-[13px]">
+        <div className="overflow-hidden rounded-md border border-border">
+          <table className="w-full text-sm">
             <thead>
-              <tr className="bg-surface-2/60 text-[11px] text-muted">
-                <th className="px-3 py-2 text-left font-medium" />
+              <tr className="text-xs text-muted">
+                <th className="h-8 border-b border-border bg-bg px-3 text-left font-medium" />
                 {PERMS.map((p) => (
-                  <th key={p.label} className="px-3 py-2 font-medium">
+                  <th key={p.label} className="h-8 border-b border-border bg-bg px-3 font-medium">
                     {p.label}
                   </th>
                 ))}
@@ -212,12 +210,12 @@ export function ChmodDialog({ state, onClose }: { state: ChmodState; onClose: ()
             </thead>
             <tbody>
               {BITS.map(({ who, shift }) => (
-                <tr key={who} className="border-t border-border">
-                  <td className="px-3 py-2 text-muted">{who}</td>
+                <tr key={who} className="border-t border-border first:border-t-0">
+                  <td className="px-3 py-1.5 text-muted">{who}</td>
                   {PERMS.map(({ label, bit }) => {
                     const mask = bit << shift
                     return (
-                      <td key={label} className="px-3 py-2 text-center">
+                      <td key={label} className="px-3 py-1.5 text-center">
                         <span className="inline-flex">
                           <Checkbox
                             aria-label={`${who}${label}`}
@@ -248,10 +246,10 @@ export function ChmodDialog({ state, onClose }: { state: ChmodState; onClose: ()
               />
             )}
           </Field>
-          <p className="mt-6 font-mono text-[13px] text-muted">{symbolic}</p>
+          <p className="mt-6 font-mono text-xs text-muted">{symbolic}</p>
         </div>
         {hasDir && (
-          <label className="flex items-center gap-2 text-[13px] text-text">
+          <label className="flex items-center gap-2 text-sm text-text">
             <Checkbox checked={recursive} onCheckedChange={(c) => setRecursive(c === true)} aria-label="递归" />
             同时应用到目录里的所有文件与子目录（chmod -R）
           </label>
@@ -340,31 +338,27 @@ export function TransferDialog({
       }
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {state?.entries.slice(0, 8).map((e) => {
-            const { icon: Glyph, color } = iconOf(e.name, e.directory, e.symlink)
+            const { icon: Glyph, className } = iconOf(e.name, e.directory, e.symlink)
             return (
-              <span key={e.path} className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-[12px] text-text">
-                <Glyph size={13} weight="fill" style={{ color }} />
-                <span className="truncate">{e.name}</span>
-              </span>
+              <Badge key={e.path} className="max-w-48">
+                <Glyph size={14} className={cn('shrink-0', className)} />
+                <span className="truncate text-text">{e.name}</span>
+              </Badge>
             )
           })}
-          {(state?.entries.length ?? 0) > 8 && <span className="px-1 py-1 text-[12px] text-muted">等 {state!.entries.length} 项</span>}
+          {(state?.entries.length ?? 0) > 8 && <span className="px-1 text-xs text-muted">等 {state!.entries.length} 项</span>}
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          {(['copy', 'move'] as const).map((o) => (
-            <button
-              key={o}
-              type="button"
-              onClick={() => setOp(o)}
-              className={cn('rounded-[10px] border px-3 py-2 text-left text-[13px] transition-colors', op === o ? 'border-accent bg-accent-soft' : 'border-border hover:bg-surface-2')}
-            >
-              <b className="font-semibold text-text">{o === 'copy' ? '复制' : '移动'}</b>
-              <span className="block text-[11px] text-muted">{o === 'copy' ? '保留原文件' : '完成后删除原文件'}</span>
-            </button>
-          ))}
-        </div>
+        <OptionCards
+          aria-label="操作"
+          value={op}
+          onChange={setOp}
+          options={[
+            { value: 'copy', title: '复制', description: '保留原文件' },
+            { value: 'move', title: '移动', description: '完成后删除原文件' },
+          ]}
+        />
         <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
           <Field label="目标主机">
             {(id) => (
@@ -383,35 +377,33 @@ export function TransferDialog({
         {suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {suggestions.map((s) => (
-              <button key={s} type="button" onClick={() => setDir(s)} className="rounded-full border border-border px-2.5 py-0.5 font-mono text-[11.5px] text-muted hover:border-accent/40 hover:text-text">
-                {s}
+              <button key={s} type="button" onClick={() => setDir(s)} className="rounded-sm transition-colors duration-100 hover:bg-surface-2">
+                <Badge appearance="outline" className="font-mono hover:text-text">
+                  {s}
+                </Badge>
               </button>
             ))}
           </div>
         )}
         <div>
-          <p className="mb-1.5 text-[12px] font-medium text-text">目标已有同名项目时</p>
-          <div className="grid grid-cols-3 gap-2">
-            {CONFLICTS.map((c) => (
-              <button
-                key={c.value}
-                type="button"
-                onClick={() => setConflict(c.value)}
-                className={cn('rounded-[10px] border px-2.5 py-1.5 text-left text-[12px] transition-colors', conflict === c.value ? 'border-accent bg-accent-soft' : 'border-border hover:bg-surface-2')}
-              >
-                <b className="font-semibold text-text">{c.label}</b>
-                <span className="block text-[10.5px] text-muted">{c.hint}</span>
-              </button>
-            ))}
-          </div>
+          <p className="mb-1.5 text-xs font-medium text-text">目标已有同名项目时</p>
+          <OptionCards
+            aria-label="目标已有同名项目时"
+            columns={3}
+            value={conflict}
+            onChange={setConflict}
+            options={CONFLICTS.map((c) => ({ value: c.value, title: c.label, description: c.hint }))}
+          />
         </div>
         {state && hostId && hostId !== state.srcHostId && (
-          <p className="flex items-center gap-2 rounded-[10px] bg-surface-2/70 px-3 py-2 text-[12px] text-muted">
-            <span className="font-medium text-text">{src?.name}</span>
-            <ArrowRight size={12} />
-            <span className="font-medium text-text">{dst?.name}</span>
-            跨主机经网关流式中转，两台服务器之间无需互通
-          </p>
+          <Alert tone="info">
+            <p className="flex flex-wrap items-center gap-x-2">
+              <span className="font-medium">{src?.name}</span>
+              <ArrowRight size={14} className="text-muted" />
+              <span className="font-medium">{dst?.name}</span>
+              <span className="text-muted">跨主机经网关流式中转，两台服务器之间无需互通</span>
+            </p>
+          </Alert>
         )}
       </div>
     </Dialog>
@@ -453,29 +445,22 @@ export function ConflictDialog({ state }: { state: ConflictState }) {
 /* ── 属性 ── */
 
 export function PropertiesDialog({ entry, host, onClose }: { entry: FsEntry | null; host?: Host; onClose: () => void }) {
-  const rows: Array<[string, React.ReactNode]> = entry
+  const items: DescriptionItem[] = entry
     ? [
-        ['名称', entry.name],
-        ['完整路径', <span className="font-mono">{entry.path}</span>],
-        ['主机', host?.name ?? '—'],
-        ['类型', entry.directory ? '目录' : entry.symlink ? '符号链接' : '文件'],
-        ...(entry.symlink_target ? ([['链接目标', <span className="font-mono">{entry.symlink_target}</span>]] as Array<[string, React.ReactNode]>) : []),
-        ['大小', entry.directory ? '—' : `${formatSize(entry.size)}（${entry.size.toLocaleString()} 字节）`],
-        ['权限', <span className="font-mono">{entry.perm} · {entry.mode}</span>],
-        ['所有者', <span className="font-mono">uid {entry.uid} · gid {entry.gid}</span>],
-        ['修改时间', formatMtime(entry.mtime)],
+        { label: '名称', value: entry.name },
+        { label: '完整路径', value: entry.path, mono: true },
+        { label: '主机', value: host?.name },
+        { label: '类型', value: entry.directory ? '目录' : entry.symlink ? '符号链接' : '文件' },
+        ...(entry.symlink_target ? [{ label: '链接目标', value: entry.symlink_target, mono: true }] : []),
+        { label: '大小', value: entry.directory ? null : `${formatSize(entry.size)}（${entry.size.toLocaleString()} 字节）` },
+        { label: '权限', value: `${entry.perm} · ${entry.mode}`, mono: true },
+        { label: '所有者', value: `uid ${entry.uid} · gid ${entry.gid}`, mono: true },
+        { label: '修改时间', value: formatMtime(entry.mtime) },
       ]
     : []
   return (
     <Dialog open={entry != null} onOpenChange={(open) => !open && onClose()} size="md" title="属性">
-      <dl className="divide-y divide-border rounded-[10px] border border-border">
-        {rows.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-[96px_1fr] gap-3 px-3 py-2 text-[13px]">
-            <dt className="text-muted">{label}</dt>
-            <dd className="min-w-0 break-all text-text">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <DescriptionList items={items} className="rounded-md border border-border [&_dd]:break-all" />
       {entry && (
         <Button
           variant="ghost"

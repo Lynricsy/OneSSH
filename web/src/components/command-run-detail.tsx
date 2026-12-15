@@ -1,22 +1,40 @@
 import { ArrowDown, WarningCircle } from '@phosphor-icons/react'
 import { useCommandOutput, useCommandRun } from '@/api/queries'
-import type { Audit, CommandRun, CommandRunStatus } from '@/api/types'
-import { CopyableBlock } from '@/components/copyable-block'
-import { Badge, Dot } from '@/components/ui/badge'
+import type { Audit, AuditOutcome, CommandRun, CommandRunStatus } from '@/api/types'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CodeBlock } from '@/components/ui/code-block'
+import { DescriptionList, type DescriptionItem } from '@/components/ui/description-list'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'
 import { auditParamEntries, formatAuditParam } from '@/lib/audit'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, formatDuration } from '@/lib/format'
 
 function formatTime(ms: number) {
   return new Date(ms).toLocaleString('zh-CN', { hour12: false })
 }
 
-function formatDuration(ms: number) {
-  if (ms < 1000) return `${ms} ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(2)} s`
-  return `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s`
+const OUTCOME: Record<AuditOutcome, { label: string; tone: 'success' | 'danger' | 'warning' }> = {
+  ok: { label: '成功', tone: 'success' },
+  failed: { label: '失败', tone: 'danger' },
+  denied: { label: '策略拒绝', tone: 'warning' },
+}
+
+/** 工具调用结果：审计表格、调用详情与命令详情共用；旧记录没有 Outcome 字段时按 OK 回退 */
+export function OutcomeBadge({ item }: { item: Audit }) {
+  const outcome: AuditOutcome = item.Outcome || (item.OK ? 'ok' : 'failed')
+  const { label, tone } = OUTCOME[outcome]
+  return (
+    <Badge
+      appearance="plain"
+      variant={tone}
+      dot
+      title={outcome === 'denied' ? item.DenyReason || undefined : undefined}
+    >
+      {label}
+    </Badge>
+  )
 }
 
 function RunStatus({ status }: { status: CommandRunStatus }) {
@@ -24,7 +42,7 @@ function RunStatus({ status }: { status: CommandRunStatus }) {
     case 'running':
       return (
         <Badge variant="accent">
-          <Dot pulse />
+          <Spinner className="size-3" />
           运行中
         </Badge>
       )
@@ -33,11 +51,11 @@ function RunStatus({ status }: { status: CommandRunStatus }) {
     case 'failed':
       return <Badge variant="danger">失败</Badge>
     case 'timeout':
-      return <Badge variant="warning">已超时</Badge>
+      return <Badge variant="danger">已超时</Badge>
     case 'cancelled':
-      return <Badge variant="outline">已取消</Badge>
+      return <Badge>已取消</Badge>
     case 'lost':
-      return <Badge variant="warning">已失联</Badge>
+      return <Badge variant="danger">已失联</Badge>
   }
 }
 
@@ -59,36 +77,30 @@ function OutputBlock({
 
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <p className="text-[11px] tracking-wide text-muted uppercase">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-xs text-muted">
           {label}
           {total != null ? ` · ${formatBytes(total)}` : ''}
         </p>
         {output.isFetching && <Spinner className="size-3.5 text-muted" />}
       </div>
       {run.output_expired ? (
-        <div className="rounded-[8px] border border-border bg-surface-2 px-3 py-3 text-[13px] text-muted">
-          输出已超过 7 天保留期，命令、状态和退出码仍会继续保留。
-        </div>
+        <Alert tone="info">输出已超过 7 天保留期，命令、状态和退出码仍会继续保留。</Alert>
       ) : output.isError && !content ? (
-        <div className="flex items-start gap-2 rounded-[8px] border border-border bg-surface-2 px-3 py-3 text-[13px] text-muted">
-          <WarningCircle className="mt-0.5 shrink-0 text-warning" size={15} />
-          <span>
-            {run.status === 'running'
-              ? '等待第一段输出…'
-              : (output.error as Error).message || '输出暂时无法读取'}
-          </span>
-        </div>
+        <Alert tone={run.status === 'running' ? 'info' : 'warning'}>
+          {run.status === 'running'
+            ? '等待第一段输出…'
+            : (output.error as Error).message || '输出暂时无法读取'}
+        </Alert>
       ) : (
         <>
-          <pre className="max-h-72 min-h-12 overflow-auto rounded-[8px] bg-[#0d1117] px-3 py-2.5 font-mono text-[12px] leading-[1.6] break-words whitespace-pre-wrap text-[#d8dee9]">
+          <pre className="max-h-72 min-h-12 overflow-auto rounded-md bg-term-bg px-3 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-term-fg">
             {content || '（无输出）'}
           </pre>
           {output.hasNextPage && (
             <Button
               className="mt-2"
               size="sm"
-              variant="outline"
               loading={output.isFetchingNextPage}
               onClick={() => void output.fetchNextPage()}
             >
@@ -104,13 +116,11 @@ function OutputBlock({
 
 export function ParamsList({ entries }: { entries: [string, unknown][] }) {
   return (
-    <dl className="divide-y divide-border rounded-[8px] border border-border">
+    <dl className="divide-y divide-border rounded-md border border-border">
       {entries.map(([key, value]) => (
-        <div key={key} className="grid gap-1 px-3 py-2 sm:grid-cols-[8rem_1fr] sm:gap-3">
-          <dt className="font-mono text-[12px] text-muted">{key}</dt>
-          <dd className="font-mono text-[12px] leading-[1.6] break-words whitespace-pre-wrap">
-            {formatAuditParam(value)}
-          </dd>
+        <div key={key} className="grid gap-1 px-3 py-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-3">
+          <dt className="font-mono text-xs text-muted">{key}</dt>
+          <dd className="font-mono text-xs leading-5 break-words whitespace-pre-wrap">{formatAuditParam(value)}</dd>
         </div>
       ))}
     </dl>
@@ -129,7 +139,7 @@ export function CommandRunDetail({ id, audit }: { id: string; audit?: Audit }) {
   if (detail.isError || !detail.data) {
     return (
       <EmptyState
-        icon={<WarningCircle size={22} />}
+        icon={<WarningCircle />}
         title="执行详情加载失败"
         description={(detail.error as Error)?.message ?? '记录不存在'}
       />
@@ -144,88 +154,38 @@ export function CommandRunDetail({ id, audit }: { id: string; audit?: Audit }) {
           !((key === 'host' || key === 'cwd') && typeof value === 'string' && value === run[key]),
       )
     : []
+  const summary: DescriptionItem[] = [
+    { label: '状态', value: <RunStatus status={run.status} /> },
+    ...(audit ? [{ label: '调用结果', value: <OutcomeBadge item={audit} /> }] : []),
+    { label: '退出码', value: run.exit_code ?? '—', mono: true },
+    { label: '耗时', value: formatDuration(run.duration_ms) },
+    { label: '输出', value: formatBytes(outputBytes) },
+    { label: '主机', value: run.host, title: run.host },
+    { label: '工具', value: run.tool, mono: true },
+    { label: '工作目录', value: run.cwd, mono: true, title: run.cwd },
+    { label: '调用令牌', value: run.token_name ?? '系统', title: run.token_name ?? '系统' },
+    ...auditEntries.map(([key, value]) => ({
+      label: key,
+      value: <span className="leading-5 whitespace-pre-wrap">{formatAuditParam(value)}</span>,
+      mono: true,
+    })),
+  ]
+  const meta: DescriptionItem[] = [
+    { label: 'run_id', value: run.id, mono: true, title: run.id },
+    { label: '开始', value: formatTime(run.started_at) },
+    ...(run.job_id ? [{ label: 'job_id', value: run.job_id, mono: true, title: run.job_id }] : []),
+    ...(run.finished_at ? [{ label: '结束', value: formatTime(run.finished_at) }] : []),
+  ]
   return (
     <div className="space-y-4">
-      <section className="rounded-[8px] border border-border px-3 py-3">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px] sm:grid-cols-4">
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">状态</dt>
-            <dd className="mt-1">
-              <RunStatus status={run.status} />
-            </dd>
-          </div>
-          {audit && (
-            <div>
-              <dt className="text-[11px] tracking-wide text-muted uppercase">调用结果</dt>
-              <dd className="mt-1">
-                {audit.OK ? (
-                  <span className="inline-flex items-center gap-1.5 text-muted">
-                    <Dot className="text-success" />
-                    成功
-                  </span>
-                ) : (
-                  <Badge variant="danger">失败</Badge>
-                )}
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">退出码</dt>
-            <dd className="mt-1 font-mono tabular-nums">{run.exit_code ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">耗时</dt>
-            <dd className="mt-1 tabular-nums">{formatDuration(run.duration_ms)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">输出</dt>
-            <dd className="mt-1 tabular-nums">{formatBytes(outputBytes)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">主机</dt>
-            <dd className="mt-1 truncate" title={run.host}>
-              {run.host}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">工具</dt>
-            <dd className="mt-1 font-mono">{run.tool}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">工作目录</dt>
-            <dd className="mt-1 truncate font-mono" title={run.cwd}>
-              {run.cwd}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[11px] tracking-wide text-muted uppercase">调用令牌</dt>
-            <dd className="mt-1 truncate" title={run.token_name ?? '系统'}>
-              {run.token_name ?? '系统'}
-            </dd>
-          </div>
-          {auditEntries.map(([key, value]) => (
-            <div key={key}>
-              <dt className="text-[11px] tracking-wide text-muted uppercase">{key}</dt>
-              <dd className="mt-1 font-mono text-[12px] leading-[1.6] break-words whitespace-pre-wrap">
-                {formatAuditParam(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      <DescriptionList layout="grid" columns="grid-cols-2 sm:grid-cols-4" items={summary} />
 
-      <CopyableBlock label="命令" value={run.command} clamp />
+      <CodeBlock label="命令" clamp>
+        {run.command}
+      </CodeBlock>
 
-      {run.error && (
-        <div className="rounded-[8px] border border-danger/30 bg-danger/8 px-3 py-2.5 text-[13px] text-danger">
-          {run.error}
-        </div>
-      )}
-      {run.output_error && (
-        <div className="rounded-[8px] border border-warning/30 bg-warning/8 px-3 py-2.5 text-[13px] text-warning">
-          完整输出记录失败：{run.output_error}
-        </div>
-      )}
+      {run.error && <Alert tone="danger">{run.error}</Alert>}
+      {run.output_error && <Alert tone="warning">完整输出记录失败：{run.output_error}</Alert>}
 
       {run.job_id ? (
         <OutputBlock run={run} stream="combined" label="合并日志" />
@@ -236,12 +196,12 @@ export function CommandRunDetail({ id, audit }: { id: string; audit?: Audit }) {
         </>
       )}
 
-      <div className="grid gap-2 rounded-[8px] border border-border px-3 py-2.5 font-mono text-[11px] text-muted sm:grid-cols-2">
-        <span title={run.id}>run_id: {run.id}</span>
-        <span>开始: {formatTime(run.started_at)}</span>
-        {run.job_id && <span title={run.job_id}>job_id: {run.job_id}</span>}
-        {run.finished_at && <span>结束: {formatTime(run.finished_at)}</span>}
-      </div>
+      <DescriptionList
+        layout="grid"
+        columns="sm:grid-cols-2"
+        className="border-t border-border pt-3"
+        items={meta}
+      />
     </div>
   )
 }

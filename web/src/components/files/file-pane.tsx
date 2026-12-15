@@ -46,9 +46,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { TabStrip, TabStripClose, TabStripItem } from '@/components/ui/tab-strip'
 import { Tooltip } from '@/components/ui/tooltip'
 import { CountryFlag } from '@/components/country-flag'
 import { cn } from '@/lib/cn'
@@ -402,20 +406,20 @@ export function FilePane({
     if (single?.directory) {
       items.push({
         label: '打开',
-        icon: <FolderOpen size={15} />,
+        icon: <FolderOpen />,
         shortcut: 'Enter',
         onSelect: () => navigate(single.path),
       })
       items.push({
         label: '在新标签页打开',
-        icon: <ArrowSquareOut size={15} />,
+        icon: <ArrowSquareOut />,
         onSelect: () => openInTab(tab.hostId, single.path),
       })
     } else if (single) {
       if (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf')
         items.push({
           label: '预览',
-          icon: <Eye size={15} />,
+          icon: <Eye />,
           shortcut: 'Enter',
           onSelect: () => ctx.openEntry(tab.hostId, single, entries),
         })
@@ -423,73 +427,73 @@ export function FilePane({
       if (kind === 'text')
         items.push({
           label: '编辑',
-          icon: <PencilSimple size={15} />,
+          icon: <PencilSimple />,
           shortcut: 'Enter',
           onSelect: () => ctx.editEntry(tab.hostId, single),
         })
     }
     items.push({
       label: list.length > 1 || single?.directory ? '打包下载 (.tar.gz)' : '下载',
-      icon: <DownloadSimple size={15} />,
+      icon: <DownloadSimple />,
       onSelect: () => ctx.download(tab.hostId, list),
     })
     items.push('separator')
     items.push({
       label: '复制',
-      icon: <Copy size={15} />,
+      icon: <Copy />,
       shortcut: 'Ctrl C',
       onSelect: () => copySel('copy', list),
     })
     items.push({
       label: '剪切',
-      icon: <Scissors size={15} />,
+      icon: <Scissors />,
       shortcut: 'Ctrl X',
       onSelect: () => copySel('cut', list),
     })
     if (single?.directory && ctx.clipboard)
       items.push({
         label: '粘贴到此文件夹',
-        icon: <ClipboardText size={15} />,
+        icon: <ClipboardText />,
         onSelect: () => ctx.paste(tab.hostId, single.path),
       })
     items.push({
       label: '复制到其他服务器…',
-      icon: <ArrowsLeftRight size={15} />,
+      icon: <ArrowsLeftRight />,
       onSelect: () => ctx.transferTo('copy', tab.hostId, list, dir),
     })
     items.push({
       label: '移动到…',
-      icon: <ArrowRight size={15} />,
+      icon: <ArrowRight />,
       onSelect: () => ctx.transferTo('move', tab.hostId, list, dir),
     })
     items.push('separator')
     if (single)
       items.push({
         label: '重命名',
-        icon: <PencilSimpleLine size={15} />,
+        icon: <PencilSimpleLine />,
         shortcut: 'F2',
         onSelect: () => ctx.rename(tab.hostId, single),
       })
     items.push({
       label: '修改权限',
-      icon: <Key size={15} />,
+      icon: <Key />,
       onSelect: () => ctx.chmod(tab.hostId, list),
     })
     items.push({
       label: '压缩…',
-      icon: <Archive size={15} />,
+      icon: <Archive />,
       onSelect: () => ctx.compress(tab.hostId, dir, list),
     })
     if (single && !single.directory && isExtractable(single.name))
       items.push({
         label: '解压到当前目录',
-        icon: <TrayArrowUp size={15} />,
+        icon: <TrayArrowUp />,
         onSelect: () => ctx.extract(tab.hostId, single),
       })
     if (single) {
       items.push({
         label: '复制路径',
-        icon: <CopySimple size={15} />,
+        icon: <CopySimple />,
         onSelect: () => {
           void navigator.clipboard.writeText(single.path)
           toast.success('路径已复制')
@@ -497,19 +501,19 @@ export function FilePane({
       })
       items.push({
         label: '在终端中打开',
-        icon: <Terminal size={15} />,
+        icon: <Terminal />,
         onSelect: () => ctx.openTerminal(tab.hostId, single.directory ? single.path : dir),
       })
       items.push({
         label: '属性',
-        icon: <Info size={15} />,
+        icon: <Info />,
         onSelect: () => ctx.properties(tab.hostId, single),
       })
     }
     items.push('separator')
     items.push({
       label: `删除${list.length > 1 ? ` ${list.length} 项` : ''}`,
-      icon: <Trash size={15} />,
+      icon: <Trash />,
       shortcut: 'Del',
       danger: true,
       onSelect: () => ctx.remove(tab.hostId, list),
@@ -528,28 +532,28 @@ export function FilePane({
       items: [
         {
           label: '新建文件夹',
-          icon: <FolderPlus size={15} />,
+          icon: <FolderPlus />,
           onSelect: () => ctx.newItem(tab.hostId, dir, 'dir'),
         },
         {
           label: '新建文件',
-          icon: <FilePlus size={15} />,
+          icon: <FilePlus />,
           onSelect: () => ctx.newItem(tab.hostId, dir, 'file'),
         },
         {
           label: '上传文件',
-          icon: <UploadSimple size={15} />,
+          icon: <UploadSimple />,
           onSelect: () => uploadRef.current?.click(),
         },
         {
           label: '上传文件夹',
-          icon: <Folders size={15} />,
+          icon: <Folders />,
           onSelect: () => folderRef.current?.click(),
         },
         'separator',
         {
           label: ctx.clipboard ? `粘贴 ${ctx.clipboard.entries.length} 项` : '粘贴',
-          icon: <ClipboardText size={15} />,
+          icon: <ClipboardText />,
           shortcut: 'Ctrl V',
           disabled: !ctx.clipboard,
           onSelect: () => ctx.paste(tab.hostId, dir),
@@ -561,19 +565,19 @@ export function FilePane({
         },
         {
           label: '刷新',
-          icon: <ArrowClockwise size={15} />,
+          icon: <ArrowClockwise />,
           shortcut: 'F5',
           onSelect: () => void query.refetch(),
         },
         'separator',
         {
           label: '在终端中打开',
-          icon: <Terminal size={15} />,
+          icon: <Terminal />,
           onSelect: () => ctx.openTerminal(tab.hostId, dir),
         },
         {
           label: ctx.showHidden ? '隐藏隐藏文件' : '显示隐藏文件',
-          icon: ctx.showHidden ? <EyeSlash size={15} /> : <Eye size={15} />,
+          icon: ctx.showHidden ? <EyeSlash /> : <Eye />,
           onSelect: () => ctx.setShowHidden(!ctx.showHidden),
         },
       ],
@@ -634,26 +638,25 @@ export function FilePane({
       tabIndex={0}
       onKeyDown={onKeyDown}
       onMouseDown={onFocus}
-      className={cn(
-        'flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border bg-surface shadow-card outline-none transition-shadow',
-        focused ? 'border-accent/45 shadow-[0_0_0_3px_var(--accent-soft)]' : 'border-border',
-      )}
+      className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface outline-none"
     >
-      {/* 标签栏 */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-border bg-surface-2/50 px-1.5 pt-1.5">
+      {/* 标签栏：单栏时本面板总是当前面板 */}
+      <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-bg">
         {paneLabel && (
-          <span className="mr-1 shrink-0 rounded-[5px] bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-bold text-accent">
-            {paneLabel}
+          <span className="flex shrink-0 items-center border-r border-border px-2">
+            <Badge variant={focused ? 'accent' : 'default'}>{paneLabel}</Badge>
           </span>
         )}
+        <TabStrip className="min-w-0 flex-1 border-b-0">
         {model.tabs.map((t) => {
           const h = ctx.hostById(t.hostId)
           const active = t.id === tab.id
           return (
-            <div
+            <TabStripItem
               key={t.id}
-              role="tab"
-              aria-selected={active}
+              active={active}
+              emphasized={focused || !paneLabel}
+              dropTarget={dropHint === `tab:${t.id}`}
               onClick={() => activate(t.id)}
               onAuxClick={(event) => event.button === 1 && closeTab(t.id)}
               onDragOver={(event) => {
@@ -675,45 +678,33 @@ export function FilePane({
                 setDragTab(null)
                 handleDrop(event, t.hostId, t.path, [])
               }}
-              className={cn(
-                'group relative flex max-w-[220px] min-w-[120px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-[9px] border border-b-0 px-2.5 py-1.5 text-[12px] transition-colors',
-                active
-                  ? 'border-border bg-surface text-text'
-                  : 'border-transparent text-muted hover:bg-surface/60 hover:text-text',
-                dropHint === `tab:${t.id}` && 'bg-accent-soft ring-1 ring-accent/50',
-              )}
+              className="min-w-28 pr-1.5"
               title={`${h?.name ?? '未知主机'}:${t.path}`}
             >
               <CountryFlag code={geo.geoById.get(t.hostId)?.country_code} />
               <span className="min-w-0 flex-1 truncate">
-                <b className="font-semibold">{h?.name ?? '已删除'}</b>
+                <span className="font-medium">{h?.name ?? '已删除'}</span>
                 <span className="text-faint"> · {baseName(t.path)}</span>
               </span>
               {model.tabs.length > 1 && (
-                <button
-                  type="button"
+                <TabStripClose
                   aria-label="关闭标签页"
                   onClick={(event) => {
                     event.stopPropagation()
                     closeTab(t.id)
                   }}
-                  className="rounded-[4px] p-0.5 text-faint opacity-0 group-hover:opacity-100 hover:bg-surface-2 hover:text-text"
-                >
-                  <X size={11} weight="bold" />
-                </button>
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                />
               )}
-            </div>
+            </TabStripItem>
           )
         })}
+        </TabStrip>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="新建标签页"
-              className="mb-1 ml-0.5 grid size-7 shrink-0 place-items-center rounded-[7px] text-muted hover:bg-surface hover:text-text"
-            >
-              <Plus size={14} weight="bold" />
-            </button>
+            <Button variant="ghost" size="icon-sm" aria-label="新建标签页" className="mx-1 shrink-0 self-center">
+              <Plus />
+            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>在新标签页打开服务器</DropdownMenuLabel>
@@ -728,17 +719,14 @@ export function FilePane({
       </div>
 
       {/* 工具栏 */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2 py-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="mr-1 inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-border bg-surface px-2 text-[12.5px] font-medium text-text hover:border-border-strong"
-            >
+            <Button size="sm" className="mr-1">
               <CountryFlag code={geo.geoById.get(tab.hostId)?.country_code} />
-              <span className="max-w-[120px] truncate">{host?.name ?? '选择主机'}</span>
-              <CaretDown size={11} className="text-muted" />
-            </button>
+              <span className="max-w-30 truncate">{host?.name ?? '选择主机'}</span>
+              <CaretDown size={14} className="text-muted" />
+            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>切换此标签页的服务器</DropdownMenuLabel>
@@ -754,50 +742,44 @@ export function FilePane({
         {[
           {
             label: '后退 (Alt+←)',
-            icon: <ArrowLeft size={15} />,
+            icon: <ArrowLeft />,
             run: goBack,
             disabled: !tab.back.length,
           },
           {
             label: '前进 (Alt+→)',
-            icon: <ArrowRight size={15} />,
+            icon: <ArrowRight />,
             run: goForward,
             disabled: !tab.forward.length,
           },
           {
             label: '上一级 (Backspace)',
-            icon: <ArrowUp size={15} />,
+            icon: <ArrowUp />,
             run: goUp,
             disabled: dir === '/',
           },
           {
             label: '家目录',
-            icon: <House size={15} />,
+            icon: <House />,
             run: () => navigate(listing?.home ?? '~'),
             disabled: false,
           },
           {
             label: '刷新 (F5)',
-            icon: <ArrowClockwise size={15} className={cn(query.isFetching && 'animate-spin')} />,
+            icon: <ArrowClockwise className={cn(query.isFetching && 'animate-spin')} />,
             run: () => void query.refetch(),
             disabled: false,
           },
         ].map((b) => (
           <Tooltip key={b.label} content={b.label}>
-            <button
-              type="button"
-              aria-label={b.label}
-              disabled={b.disabled}
-              onClick={b.run}
-              className="grid size-8 place-items-center rounded-[8px] text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:opacity-35"
-            >
+            <Button variant="ghost" size="icon-sm" aria-label={b.label} disabled={b.disabled} onClick={b.run}>
               {b.icon}
-            </button>
+            </Button>
           </Tooltip>
         ))}
 
-        {/* 路径：点击段落跳转，点击空白处直接输入 */}
-        <div className="mx-1 flex h-8 min-w-[160px] flex-1 items-center overflow-hidden rounded-[8px] border border-border bg-surface-2/50">
+        {/* 路径：点击段落跳转，点击空白处直接输入；输入框的焦点由容器呈现 */}
+        <div className="mx-1 flex h-7 min-w-40 flex-1 items-center overflow-hidden rounded-md border border-border bg-bg has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-accent">
           {editingPath != null ? (
             <input
               autoFocus
@@ -811,7 +793,7 @@ export function FilePane({
                   setEditingPath(null)
                 } else if (event.key === 'Escape') setEditingPath(null)
               }}
-              className="h-full w-full bg-transparent px-2.5 font-mono text-[12.5px] text-text focus:outline-none"
+              className="h-full w-full bg-transparent px-2 font-mono text-xs text-text outline-none pointer-coarse:text-lg"
             />
           ) : (
             <div
@@ -821,7 +803,7 @@ export function FilePane({
               <button
                 type="button"
                 onClick={() => navigate('/')}
-                className="shrink-0 rounded-[5px] px-1.5 py-0.5 font-mono text-[12.5px] text-muted hover:bg-surface hover:text-text"
+                className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-sm px-1.5 font-mono text-xs text-muted hover:bg-surface-2 hover:text-text focus-visible:outline-offset-0"
               >
                 /
               </button>
@@ -837,8 +819,8 @@ export function FilePane({
                       onDragLeave={() => setDropHint(null)}
                       onDrop={(event) => handleDrop(event, tab.hostId, target, [])}
                       className={cn(
-                        'rounded-[5px] px-1.5 py-0.5 font-mono text-[12.5px] hover:bg-surface hover:text-text',
-                        i === segments.length - 1 ? 'font-semibold text-text' : 'text-muted',
+                        'inline-flex h-6 min-w-6 items-center justify-center rounded-sm px-1.5 font-mono text-xs hover:bg-surface-2 hover:text-text focus-visible:outline-offset-0',
+                        i === segments.length - 1 ? 'font-medium text-text' : 'text-muted',
                         dropHint === `crumb:${target}` && 'bg-accent-soft text-accent',
                       )}
                     >
@@ -853,14 +835,15 @@ export function FilePane({
           <Tooltip content={starred ? '取消收藏' : '收藏此目录'}>
             <button
               type="button"
+              aria-label={starred ? '取消收藏' : '收藏此目录'}
+              aria-pressed={starred}
               onClick={() => ctx.toggleBookmark(tab.hostId, dir)}
-              className="grid h-full w-8 shrink-0 place-items-center border-l border-border text-muted hover:text-warning"
+              className={cn(
+                'grid h-full w-7 shrink-0 place-items-center border-l border-border transition-colors duration-100 hover:bg-surface-2 hover:text-warning focus-visible:-outline-offset-2',
+                starred ? 'text-warning' : 'text-muted',
+              )}
             >
-              <Star
-                size={14}
-                weight={starred ? 'fill' : 'regular'}
-                className={cn(starred && 'text-warning')}
-              />
+              <Star size={14} />
             </button>
           </Tooltip>
           <DropdownMenu>
@@ -868,9 +851,9 @@ export function FilePane({
               <button
                 type="button"
                 aria-label="快速跳转"
-                className="grid h-full w-8 shrink-0 place-items-center border-l border-border text-muted hover:text-text"
+                className="grid h-full w-7 shrink-0 place-items-center border-l border-border text-muted transition-colors duration-100 hover:bg-surface-2 hover:text-text focus-visible:-outline-offset-2"
               >
-                <FolderSimpleStar size={15} />
+                <FolderSimpleStar size={14} />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-[60vh] overflow-y-auto">
@@ -879,8 +862,8 @@ export function FilePane({
                   <DropdownMenuLabel>收藏</DropdownMenuLabel>
                   {bookmarks.map((b) => (
                     <DropdownMenuItem key={b} onSelect={() => navigate(b)}>
-                      <Star size={13} weight="fill" className="text-warning" />
-                      <span className="font-mono text-[12px]">{b}</span>
+                      <Star size={14} className="text-warning" />
+                      <span className="font-mono text-xs">{b}</span>
                     </DropdownMenuItem>
                   ))}
                   <DropdownMenuSeparator />
@@ -888,25 +871,21 @@ export function FilePane({
               )}
               <DropdownMenuLabel>常用位置</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => navigate(listing?.home ?? '~')}>
-                <House size={13} />
-                <span className="font-mono text-[12px]">{listing?.home ?? '~'}</span>
+                <House size={14} className="text-muted" />
+                <span className="font-mono text-xs">{listing?.home ?? '~'}</span>
               </DropdownMenuItem>
               {QUICK_PLACES.map((p) => (
                 <DropdownMenuItem key={p} onSelect={() => navigate(p)}>
-                  <FolderOpen size={13} />
-                  <span className="font-mono text-[12px]">{p}</span>
+                  <FolderOpen size={14} className="text-muted" />
+                  <span className="font-mono text-xs">{p}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
 
-        <div className="relative w-[150px] max-w-full">
-          <MagnifyingGlass
-            size={13}
-            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint"
-          />
-          <input
+        <div className="w-40 max-w-full">
+          <Input
             ref={filterRef}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
@@ -914,44 +893,46 @@ export function FilePane({
               event.key === 'Escape' && (setFilter(''), rootRef.current?.focus())
             }
             placeholder="筛选 (Ctrl F)"
-            className="h-8 w-full rounded-[8px] border border-border bg-surface pr-2 pl-7 text-[12.5px] text-text placeholder:text-faint focus:border-accent focus:outline-none"
+            aria-label="筛选"
+            prefix={<MagnifyingGlass />}
+            className="h-7 text-xs"
           />
         </div>
         <Tooltip content={ctx.showHidden ? '隐藏以 . 开头的文件' : '显示隐藏文件'}>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="显示隐藏文件"
+            aria-pressed={ctx.showHidden}
             onClick={() => ctx.setShowHidden(!ctx.showHidden)}
-            className={cn(
-              'grid size-8 place-items-center rounded-[8px] hover:bg-surface-2',
-              ctx.showHidden ? 'text-accent' : 'text-muted',
-            )}
+            className={cn(ctx.showHidden && 'text-accent hover:text-accent')}
           >
-            {ctx.showHidden ? <Eye size={15} /> : <EyeSlash size={15} />}
-          </button>
+            {ctx.showHidden ? <Eye /> : <EyeSlash />}
+          </Button>
         </Tooltip>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="primary" className="h-8">
-              <Plus size={14} weight="bold" />
+            <Button size="sm" variant="primary" aria-label={compact ? '新建' : undefined}>
+              <Plus size={14} />
               {!compact && '新建'}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => ctx.newItem(tab.hostId, dir, 'dir')}>
-              <FolderPlus size={14} />
+              <FolderPlus className="text-muted" />
               新建文件夹
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => ctx.newItem(tab.hostId, dir, 'file')}>
-              <FilePlus size={14} />
+              <FilePlus className="text-muted" />
               新建文件
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => uploadRef.current?.click()}>
-              <UploadSimple size={14} />
+              <UploadSimple className="text-muted" />
               上传文件
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => folderRef.current?.click()}>
-              <Folders size={14} />
+              <Folders className="text-muted" />
               上传文件夹
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -979,11 +960,7 @@ export function FilePane({
         {/* 列表 */}
         <div
           ref={listRef}
-          className={cn(
-            'relative min-h-0 flex-1 overflow-auto',
-            dropHint === 'pane' && 'bg-accent/[0.04]',
-            selectedEntries.length > 0 && 'pb-16',
-          )}
+          className={cn('relative min-h-0 flex-1 overflow-auto', selectedEntries.length > 0 && 'pb-16')}
           onContextMenu={backgroundMenu}
           onClick={(event) => event.target === event.currentTarget && setSelected(new Set())}
           onDragOver={(event) => allowDrop(event, 'pane', tab.hostId)}
@@ -993,8 +970,8 @@ export function FilePane({
           onDrop={(event) => handleDrop(event, tab.hostId, dir, existingNames)}
         >
           {dropHint === 'pane' && (
-            <div className="pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-[12px] border-2 border-dashed border-accent/60 bg-accent/[0.06]">
-              <p className="rounded-full bg-surface px-4 py-1.5 text-[13px] font-medium text-accent shadow-card">
+            <div className="pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-soft">
+              <p className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-accent">
                 放到 {host?.name}:{dir}
               </p>
             </div>
@@ -1004,34 +981,37 @@ export function FilePane({
               <Spinner className="size-5 text-accent" />
             </div>
           ) : error ? (
-            <div className="grid place-items-center px-6 py-14 text-center">
-              <p className="text-[14px] font-medium text-text">
-                {error.status === 404
+            <EmptyState
+              icon={<FolderOpen />}
+              title={
+                error.status === 404
                   ? '目录不存在'
                   : error.status === 403
                     ? '没有权限访问这个目录'
-                    : '无法打开这个目录'}
-              </p>
-              <p className="mt-1 max-w-md text-[12.5px] text-muted">{error.message}</p>
-              <div className="mt-4 flex gap-2">
-                {tab.back.length > 0 && (
-                  <Button size="sm" variant="outline" onClick={goBack}>
-                    返回上一个目录
+                    : '无法打开这个目录'
+              }
+              description={error.message}
+              action={
+                <div className="flex gap-2">
+                  {tab.back.length > 0 && (
+                    <Button size="sm" variant="outline" onClick={goBack}>
+                      返回上一个目录
+                    </Button>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => navigate('~')}>
+                    回到家目录
                   </Button>
-                )}
-                <Button size="sm" variant="outline" onClick={() => navigate('~')}>
-                  回到家目录
-                </Button>
-                <Button size="sm" variant="primary" onClick={() => void query.refetch()}>
-                  重试
-                </Button>
-              </div>
-            </div>
+                  <Button size="sm" variant="primary" onClick={() => void query.refetch()}>
+                    重试
+                  </Button>
+                </div>
+              }
+            />
           ) : (
-            <table className="w-full border-separate border-spacing-0 text-[13px]">
-              <thead className="sticky top-0 z-[5]">
-                <tr className="bg-surface-2 text-[11px] font-semibold tracking-wide text-muted uppercase">
-                  <th className="w-9 border-b border-border py-2 pl-3">
+            <table className="w-full border-separate border-spacing-0 text-sm">
+              <thead className="sticky top-0 z-5">
+                <tr className="text-xs text-muted [&>th]:h-8 [&>th]:border-b [&>th]:border-border [&>th]:bg-bg">
+                  <th className="w-9 pl-3">
                     <Checkbox
                       aria-label="全选"
                       checked={
@@ -1051,30 +1031,30 @@ export function FilePane({
                     />
                   </th>
                   <th
-                    className="cursor-pointer border-b border-border px-2 py-2 text-left select-none hover:text-text"
+                    className="cursor-pointer px-2 text-left font-medium select-none hover:text-text"
                     onClick={() => sortBy('name')}
                   >
                     名称{sortMark('name')}
                   </th>
                   <th
-                    className="w-[96px] cursor-pointer border-b border-border px-2 py-2 text-right select-none hover:text-text"
+                    className="w-24 cursor-pointer px-2 text-right font-medium select-none hover:text-text"
                     onClick={() => sortBy('size')}
                   >
                     大小{sortMark('size')}
                   </th>
                   <th
-                    className="hidden w-[150px] cursor-pointer border-b border-border px-2 py-2 text-left select-none hover:text-text md:table-cell"
+                    className="hidden w-[150px] cursor-pointer px-2 text-left font-medium select-none hover:text-text md:table-cell"
                     onClick={() => sortBy('mtime')}
                   >
                     修改时间{sortMark('mtime')}
                   </th>
                   {!compact && (
-                    <th className="hidden w-[110px] border-b border-border px-2 py-2 text-left xl:table-cell">
+                    <th className="hidden w-32 px-2 text-left font-medium xl:table-cell">
                       权限
                     </th>
                   )}
                   {!compact && (
-                    <th className="hidden w-[80px] border-b border-border px-2 py-2 text-left 2xl:table-cell">
+                    <th className="hidden w-20 px-2 text-left font-medium 2xl:table-cell">
                       属主
                     </th>
                   )}
@@ -1083,29 +1063,29 @@ export function FilePane({
               <tbody>
                 {dir !== '/' && (
                   <tr
-                    className="cursor-pointer text-muted hover:bg-accent/[0.04]"
+                    className="cursor-pointer text-muted transition-colors duration-100 hover:bg-bg"
                     onDoubleClick={goUp}
                     onDragOver={(event) => allowDrop(event, 'up', tab.hostId)}
                     onDragLeave={() => setDropHint(null)}
                     onDrop={(event) => handleDrop(event, tab.hostId, parentOf(dir), [])}
                   >
-                    <td className="border-b border-border/60 py-1.5 pl-3" />
+                    <td className="border-b border-border py-1.5 pl-3" />
                     <td
                       colSpan={5}
                       className={cn(
-                        'border-b border-border/60 px-2 py-1.5',
+                        'border-b border-border px-2 py-1.5',
                         dropHint === 'up' && 'bg-accent-soft',
                       )}
                     >
                       <span className="inline-flex items-center gap-2">
-                        <ArrowUp size={14} />
+                        <ArrowUp />
                         ..
                       </span>
                     </td>
                   </tr>
                 )}
                 {entries.map((entry, index) => {
-                  const { icon: Glyph, color } = iconOf(entry.name, entry.directory, entry.symlink)
+                  const { icon: Glyph, className: glyphClass } = iconOf(entry.name, entry.directory, entry.symlink)
                   const isSel = selected.has(entry.path)
                   const isCut =
                     ctx.clipboard?.op === 'cut' &&
@@ -1132,14 +1112,14 @@ export function FilePane({
                       onDoubleClick={() => open(entry)}
                       onContextMenu={(event) => entryMenu(event, entry, index)}
                       className={cn(
-                        'cursor-default transition-colors select-none',
-                        isSel ? 'bg-accent/[0.10]' : 'hover:bg-accent/[0.04]',
-                        dropHint === hint && 'bg-accent-soft outline outline-1 outline-accent/50',
+                        'cursor-default transition-colors duration-100 select-none',
+                        isSel ? 'bg-accent-soft' : 'hover:bg-bg',
+                        dropHint === hint && 'bg-accent-soft outline outline-1 -outline-offset-1 outline-accent',
                         isCut && 'opacity-50',
                       )}
                     >
                       <td
-                        className="border-b border-border/60 py-1.5 pl-3"
+                        className="border-b border-border py-1.5 pl-3"
                         onClick={(event) => event.stopPropagation()}
                       >
                         <Checkbox
@@ -1155,14 +1135,9 @@ export function FilePane({
                           }
                         />
                       </td>
-                      <td className="max-w-0 border-b border-border/60 px-2 py-1.5">
+                      <td className="max-w-0 border-b border-border px-2 py-1.5">
                         <span className="flex min-w-0 items-center gap-2">
-                          <Glyph
-                            size={17}
-                            weight={entry.directory ? 'fill' : 'duotone'}
-                            style={{ color }}
-                            className="shrink-0"
-                          />
+                          <Glyph className={cn('shrink-0', glyphClass)} />
                           <span
                             className={cn(
                               'truncate',
@@ -1175,7 +1150,7 @@ export function FilePane({
                           </span>
                           {entry.symlink && entry.symlink_target && (
                             <span
-                              className="truncate font-mono text-[11px] text-faint"
+                              className="truncate font-mono text-xs text-faint"
                               title={entry.symlink_target}
                             >
                               → {entry.symlink_target}
@@ -1183,22 +1158,22 @@ export function FilePane({
                           )}
                         </span>
                       </td>
-                      <td className="border-b border-border/60 px-2 py-1.5 text-right text-[12px] text-muted tabular-nums">
+                      <td className="border-b border-border px-2 py-1.5 text-right text-xs text-muted">
                         {entry.directory ? '—' : formatSize(entry.size)}
                       </td>
-                      <td className="hidden border-b border-border/60 px-2 py-1.5 text-[12px] text-muted tabular-nums md:table-cell">
+                      <td className="hidden border-b border-border px-2 py-1.5 text-xs text-muted md:table-cell">
                         {formatMtime(entry.mtime)}
                       </td>
                       {!compact && (
                         <td
-                          className="hidden border-b border-border/60 px-2 py-1.5 font-mono text-[11.5px] text-muted xl:table-cell"
+                          className="hidden border-b border-border px-2 py-1.5 font-mono text-xs whitespace-nowrap text-muted xl:table-cell"
                           title={entry.mode}
                         >
                           {entry.perm} <span className="text-faint">{entry.mode.slice(-9)}</span>
                         </td>
                       )}
                       {!compact && (
-                        <td className="hidden border-b border-border/60 px-2 py-1.5 font-mono text-[11.5px] text-muted 2xl:table-cell">
+                        <td className="hidden border-b border-border px-2 py-1.5 font-mono text-xs text-muted 2xl:table-cell">
                           {entry.uid === 0 ? 'root' : entry.uid}
                         </td>
                       )}
@@ -1209,85 +1184,76 @@ export function FilePane({
             </table>
           )}
           {!query.isLoading && !error && entries.length === 0 && (
-            <div className="grid place-items-center px-6 py-14 text-center text-[13px] text-muted">
-              {filter
-                ? `没有名称包含「${filter}」的项目`
-                : '这个目录是空的 —— 可以把文件拖到这里上传'}
-            </div>
+            <EmptyState
+              size="sm"
+              title={filter ? `没有名称包含「${filter}」的项目` : '这个目录是空的 —— 可以把文件拖到这里上传'}
+            />
           )}
         </div>
 
         {/* 多选操作条：浮在列表底部，不挤占行位置（否则双击第二下会落到别的行上） */}
         {selectedEntries.length > 0 && (
-          <div className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-1 rounded-[12px] border border-accent/25 bg-surface/95 px-2 py-1.5 text-[12px] shadow-pop backdrop-blur">
-            <span className="mr-1 pl-1.5 font-medium text-text">
+          <div className="absolute bottom-3 left-1/2 z-20 flex h-10 max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface px-2 shadow-pop">
+            <span className="mr-1 shrink-0 pl-1.5 text-sm font-medium whitespace-nowrap text-text">
               已选 {selectedEntries.length} 项
               {selectionSize > 0 && ` · ${formatSize(selectionSize)}`}
             </span>
             {[
               {
                 label: '下载',
-                icon: <DownloadSimple size={13} />,
+                icon: <DownloadSimple size={14} />,
                 run: () => ctx.download(tab.hostId, selectedEntries),
               },
               {
                 label: '复制',
-                icon: <Copy size={13} />,
+                icon: <Copy size={14} />,
                 run: () => copySel('copy'),
               },
               {
                 label: '剪切',
-                icon: <Scissors size={13} />,
+                icon: <Scissors size={14} />,
                 run: () => copySel('cut'),
               },
               {
                 label: '传到其他服务器',
-                icon: <ArrowsLeftRight size={13} />,
+                icon: <ArrowsLeftRight size={14} />,
                 run: () => ctx.transferTo('copy', tab.hostId, selectedEntries, dir),
               },
               {
                 label: '压缩',
-                icon: <Archive size={13} />,
+                icon: <Archive size={14} />,
                 run: () => ctx.compress(tab.hostId, dir, selectedEntries),
               },
               {
                 label: '权限',
-                icon: <Key size={13} />,
+                icon: <Key size={14} />,
                 run: () => ctx.chmod(tab.hostId, selectedEntries),
               },
             ].map((b) => (
-              <button
-                key={b.label}
-                type="button"
-                onClick={b.run}
-                className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-muted hover:bg-surface hover:text-text"
-              >
+              <Button key={b.label} variant="ghost" size="sm" onClick={b.run} className="shrink-0">
                 {b.icon}
                 {b.label}
-              </button>
+              </Button>
             ))}
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => ctx.remove(tab.hostId, selectedEntries)}
-              className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-danger hover:bg-danger/10"
+              className="shrink-0 text-danger hover:bg-danger-soft hover:text-danger"
             >
-              <Trash size={13} />
+              <Trash size={14} />
               删除
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelected(new Set())}
-              className="ml-auto rounded-[6px] px-2 py-1 text-muted hover:text-text"
-            >
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())} className="ml-auto shrink-0">
               取消选择
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
       {/* 状态栏 */}
-      <div className="flex items-center gap-3 border-t border-border bg-surface-2/40 px-3 py-1.5 text-[11.5px] text-muted">
-        <span className="tabular-nums">
+      <div className="flex h-7 shrink-0 items-center gap-3 border-t border-border bg-bg px-3 text-xs text-muted">
+        <span className="shrink-0">
           {entries.filter((e) => e.directory).length} 个文件夹 ·{' '}
           {entries.filter((e) => !e.directory).length} 个文件
           {listing?.truncated && ' · 仅显示前 5000 项'}
@@ -1296,18 +1262,20 @@ export function FilePane({
           <button
             type="button"
             onClick={() => ctx.paste(tab.hostId, dir)}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-0.5 font-medium text-accent hover:bg-accent/20"
+            className="flex min-w-0 rounded-sm hover:opacity-80"
             title={`来自 ${ctx.hostById(ctx.clipboard.hostId)?.name}:${ctx.clipboard.from}`}
           >
-            <ClipboardText size={12} />
-            <span className="truncate">
-              粘贴 {ctx.clipboard.entries.length} 项（
-              {ctx.clipboard.op === 'cut' ? '移动' : '复制'}自{' '}
-              {ctx.hostById(ctx.clipboard.hostId)?.name}）
-            </span>
+            <Badge variant="accent" className="min-w-0">
+              <ClipboardText size={14} className="shrink-0" />
+              <span className="truncate">
+                粘贴 {ctx.clipboard.entries.length} 项（
+                {ctx.clipboard.op === 'cut' ? '移动' : '复制'}自{' '}
+                {ctx.hostById(ctx.clipboard.hostId)?.name}）
+              </span>
+            </Badge>
           </button>
         )}
-        <span className="ml-auto hidden lg:inline">
+        <span className="ml-auto hidden truncate lg:inline">
           拖拽：同服务器移动 · 跨服务器复制 · 按住 Ctrl 复制 / Shift 移动
         </span>
       </div>

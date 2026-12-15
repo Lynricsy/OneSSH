@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import CodeMirror, { EditorView, type Extension } from '@uiw/react-codemirror'
 import { StreamLanguage } from '@codemirror/language'
-import { oneDark } from '@codemirror/theme-one-dark'
+import { editorTheme } from '@/lib/codemirror-theme'
 import { useTheme } from '@/lib/theme'
 
 /** 按语言异步加载语法包：只在打开对应文件时才下载那一门语言 */
@@ -68,13 +68,6 @@ async function loadLanguage(lang: string): Promise<Extension | null> {
   }
 }
 
-
-const baseTheme = EditorView.theme({
-  '&': { height: '100%', fontSize: '13px' },
-  '.cm-scroller': { fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace', lineHeight: '1.6' },
-  '.cm-gutters': { borderRight: '1px solid var(--border)' },
-})
-
 export function CodeEditor({
   value,
   onChange,
@@ -92,6 +85,8 @@ export function CodeEditor({
 }) {
   const { resolved } = useTheme()
   const [lang, setLang] = useState<Extension | null>(null)
+  // 主题对象保持稳定：每次渲染换新会让编辑器反复重配置
+  const theme = useMemo(() => editorTheme(resolved === 'dark'), [resolved])
 
   useEffect(() => {
     let alive = true
@@ -104,7 +99,6 @@ export function CodeEditor({
 
   const extensions = useMemo(() => {
     const list: Extension[] = [
-      baseTheme,
       EditorView.updateListener.of((update) => {
         if (!onCursor || !update.selectionSet) return
         const head = update.state.selection.main.head
@@ -123,7 +117,7 @@ export function CodeEditor({
       onChange={onChange}
       height="100%"
       className="h-full"
-      theme={resolved === 'dark' ? oneDark : 'light'}
+      theme={theme}
       readOnly={readOnly}
       extensions={extensions}
       basicSetup={{ highlightActiveLine: true, foldGutter: true, bracketMatching: true, autocompletion: false, searchKeymap: true }}

@@ -14,25 +14,27 @@ import {
 } from 'recharts'
 import { useHosts, useMetrics } from '@/api/queries'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { chartAxisTick, chartCursor, chartGrid, ChartLegend, ChartTooltip } from '@/components/ui/chart'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
-import { PageTransition } from '@/components/ui/page-transition'
+import { Panel, PanelBody, PanelGrid, PanelHeader } from '@/components/ui/panel'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { HostProfile } from '@/components/host-profile'
 
 /** 系列元信息单点定义：图例取色、Tooltip 的中文名/单位/小数位都从这里来，避免各处各写一份 */
 const SERIES = {
-  cpu_pct: { label: 'CPU', color: 'var(--chart-cpu)', unit: '%', digits: 1 },
-  mem_pct: { label: '内存', color: 'var(--chart-mem)', unit: '%', digits: 1 },
-  load1: { label: 'Load 1', color: 'var(--chart-load)', unit: '', digits: 2 },
-  disk_pct: { label: '磁盘', color: 'var(--chart-disk)', unit: '%', digits: 1 },
+  cpu_pct: { label: 'CPU', color: 'var(--chart-1)', unit: '%', digits: 1 },
+  mem_pct: { label: '内存', color: 'var(--chart-2)', unit: '%', digits: 1 },
+  load1: { label: 'Load 1', color: 'var(--chart-3)', unit: '', digits: 2 },
+  disk_pct: { label: '磁盘', color: 'var(--chart-4)', unit: '%', digits: 1 },
 } as const
 
 type SeriesKey = keyof typeof SERIES
 
-const AXIS_TICK = { fontSize: 11 } as const
+/** 按系列名（即 Line/Area 的 name）找回单位与小数位 */
+const SERIES_BY_LABEL = new Map(Object.values(SERIES).map((s) => [s.label as string, s]))
+
 /** 左边距归零：Y 轴刻度靠 YAxis 的 width 让位，负边距会把「100%」这类刻度裁掉半个字 */
 const CHART_MARGIN = { top: 8, right: 4, bottom: 0, left: 0 } as const
 
@@ -64,80 +66,31 @@ const TIME_AXIS: React.ComponentProps<typeof XAxis> = {
   minTickGap: 56,
   tickMargin: 8,
   tickLine: false,
-  tick: { ...AXIS_TICK, fill: 'var(--muted)' },
+  tick: chartAxisTick,
   stroke: 'var(--border)',
 }
 
-type ChartTooltipEntry = {
-  color?: string
-  dataKey?: string | number
-  value?: string | number
-}
+const tooltip = (
+  <ChartTooltip
+    formatLabel={(label) => TOOLTIP_TIME.format(Number(label))}
+    formatValue={(value, name) => {
+      const meta = SERIES_BY_LABEL.get(name)
+      return `${value.toFixed(meta?.digits ?? 1)}${meta?.unit ?? ''}`
+    }}
+  />
+)
 
-type ChartTooltipProps = {
-  active?: boolean
-  label?: string | number
-  payload?: readonly ChartTooltipEntry[]
-}
-
-function ChartTooltip({ active, payload, label }: ChartTooltipProps) {
-  if (!active || !payload?.length) return null
-
-  return (
-    <div className="min-w-[148px] rounded-[12px] border border-border bg-surface px-3 py-2 shadow-pop">
-      <p className="mb-1.5 text-[11px] text-muted tabular-nums">
-        {TOOLTIP_TIME.format(Number(label))}
-      </p>
-      <div className="space-y-1">
-        {payload.map((item) => {
-          const meta = SERIES[String(item.dataKey) as SeriesKey]
-          const value = Number(item.value)
-          return (
-            <div key={String(item.dataKey)} className="flex items-center gap-2 text-xs">
-              <span
-                className="size-2 shrink-0 rounded-full"
-                style={{ background: item.color ?? 'var(--muted)' }}
-              />
-              <span className="text-muted">{meta?.label ?? item.dataKey}</span>
-              <span className="ml-auto tabular-nums text-text">
-                {Number.isFinite(value) ? value.toFixed(meta?.digits ?? 1) : '—'}
-                {meta?.unit}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-/** recharts 自带 Legend 难以 token 化（内联字号与颜色），自绘一行小色点更可控 */
-function Legend({ items }: { items: { color: string; label: string }[] }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {items.map((item) => (
-        <span key={item.label} className="flex items-center gap-1.5 text-[12px] text-muted">
-          <span className="size-2 rounded-full" style={{ background: item.color }} />
-          {item.label}
-        </span>
-      ))}
-    </div>
-  )
-}
-
-function ChartSkeleton({ height }: { height: number }) {
-  return (
-    <Card className="flex flex-col">
-      <CardHeader>
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-3 w-24" />
-      </CardHeader>
-      <CardContent>
-        <Skeleton style={{ height }} />
-      </CardContent>
-    </Card>
-  )
-}
+/** 两条序列共用的折线外观：recharts 自带的描线动画会在每次容器尺寸变化时重放，关掉 */
+const seriesProps = (key: SeriesKey) => ({
+  type: 'monotone' as const,
+  dataKey: key,
+  name: SERIES[key].label,
+  stroke: SERIES[key].color,
+  strokeWidth: 1.5,
+  dot: false,
+  activeDot: { r: 3, strokeWidth: 0 },
+  isAnimationActive: false,
+})
 
 export function MetricsPage() {
   // 所选主机以 ?host= 为准：页面已打开时命令面板等改了 URL 也能跟着切换
@@ -170,7 +123,7 @@ export function MetricsPage() {
   )
 
   return (
-    <PageTransition>
+    <>
       <PageHeader
         title="服务器指标"
         subtitle="系统信息、硬件与网络档案，以及 24 小时 CPU、内存、负载与磁盘趋势"
@@ -197,69 +150,59 @@ export function MetricsPage() {
       {host && <HostProfile key={host} hostId={host} />}
 
       {!host ? (
-        // text-balance：中文按字断行，不均分的话说明文字常掉出一个两字尾行
         <EmptyState
-          className="[&_p]:text-balance"
-          icon={<ChartLine size={22} />}
+          fill
+          icon={<ChartLine size={20} />}
           title="选择一台主机"
           // 副标题已经说了画什么，这里换成用户真正会踩的前提：只有开了监控的主机才有采样
           description="只有开启了「资源监控」的主机会持续采样，其余主机选中后为空。"
         />
       ) : metrics.isLoading ? (
-        <div className="space-y-4">
-          <ChartSkeleton height={280} />
-          <ChartSkeleton height={260} />
-        </div>
+        <PanelGrid>
+          {[280, 260].map((height) => (
+            <Panel key={height} flush className="space-y-3 p-4">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton style={{ height }} />
+            </Panel>
+          ))}
+        </PanelGrid>
       ) : chart.length === 0 ? (
         // 「没数据」有两种成因，指向的动作完全不同，分开说才有用
         selected && !selected.monitor_enabled ? (
           <EmptyState
-            className="[&_p]:text-balance"
-            icon={<ChartLine size={22} />}
+            fill
+            icon={<ChartLine size={20} />}
             title="该主机未开启资源监控"
             description="在主机页打开「资源监控」后，网关会按周期采集 CPU、内存、负载与磁盘。"
-            action={
-              <Button variant="outline" onClick={() => navigate('/hosts')}>
-                去主机页开启
-              </Button>
-            }
+            action={<Button onClick={() => navigate('/hosts')}>去主机页开启</Button>}
           />
         ) : (
           <EmptyState
-            className="[&_p]:text-balance"
-            icon={<ChartLine size={22} />}
+            fill
+            icon={<ChartLine size={20} />}
             title="暂无采样数据"
             description="监控已开启，正在等待首次采集；若持续为空，请确认主机当前可连通。"
           />
         )
       ) : (
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="flex-wrap">
-              <CardTitle>CPU 与内存占用</CardTitle>
-              <Legend
-                items={[
-                  { color: SERIES.cpu_pct.color, label: 'CPU %' },
-                  { color: SERIES.mem_pct.color, label: '内存 %' },
-                ]}
-              />
-            </CardHeader>
-            <CardContent>
+        <PanelGrid>
+          <Panel flush>
+            <PanelHeader
+              title="CPU 与内存占用"
+              actions={
+                <ChartLegend
+                  items={[
+                    { color: SERIES.cpu_pct.color, label: 'CPU %' },
+                    { color: SERIES.mem_pct.color, label: '内存 %' },
+                  ]}
+                />
+              }
+            />
+            <PanelBody>
               <ResponsiveContainer width="100%" height={280}>
                 {/* 右边距留出与下图右轴等宽的空白，两张图的绘图区因此完全对齐，时间刻度上下成列 */}
                 <AreaChart data={chart} margin={{ ...CHART_MARGIN, right: 44 }}>
-                  <defs>
-                    <linearGradient id="grad-cpu" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={SERIES.cpu_pct.color} stopOpacity={0.22} />
-                      <stop offset="100%" stopColor={SERIES.cpu_pct.color} stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="grad-mem" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={SERIES.mem_pct.color} stopOpacity={0.18} />
-                      <stop offset="100%" stopColor={SERIES.mem_pct.color} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  {/* 只留横向网格：竖线对读数没帮助，却会把图面切碎 */}
-                  <CartesianGrid vertical={false} stroke="var(--border)" />
+                  <CartesianGrid {...chartGrid} />
                   <XAxis {...TIME_AXIS} />
                   <YAxis
                     domain={[0, 100]}
@@ -268,73 +211,45 @@ export function MetricsPage() {
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(v: number) => `${v}%`}
-                    tick={{ ...AXIS_TICK, fill: 'var(--muted)' }}
+                    tick={chartAxisTick}
                   />
-                  <Tooltip
-                    content={<ChartTooltip />}
-                    cursor={{ stroke: 'var(--border-strong)', strokeWidth: 1 }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="cpu_pct"
-                    stroke={SERIES.cpu_pct.color}
-                    strokeWidth={1.75}
-                    fill="url(#grad-cpu)"
-                    dot={false}
-                    activeDot={{ r: 3, strokeWidth: 0 }}
-                    // recharts 自带的 1.5s 描线动画会在每次容器尺寸变化时重放（窗口缩放、响应式断点切换都会触发），
-                    // 页面本身已有 PageTransition 的淡入，这里保持静默即可
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="mem_pct"
-                    stroke={SERIES.mem_pct.color}
-                    strokeWidth={1.75}
-                    fill="url(#grad-mem)"
-                    dot={false}
-                    activeDot={{ r: 3, strokeWidth: 0 }}
-                    isAnimationActive={false}
-                  />
+                  <Tooltip content={tooltip} cursor={chartCursor} />
+                  <Area {...seriesProps('cpu_pct')} fill={SERIES.cpu_pct.color} fillOpacity={0.08} />
+                  <Area {...seriesProps('mem_pct')} fill={SERIES.mem_pct.color} fillOpacity={0.08} />
                 </AreaChart>
               </ResponsiveContainer>
-            </CardContent>
-          </Card>
+            </PanelBody>
+          </Panel>
 
-          <Card>
-            <CardHeader className="flex-wrap">
-              <CardTitle>
-                系统负载与磁盘占用
-                {/* 只画首个挂载点，标题里点名是哪个盘，否则「磁盘」是句无从核对的话。
-                    带上「挂载点」前缀：根分区的 mount 就是一个 "/"，裸挂在标题后像打错的斜杠 */}
-                {diskMount && (
-                  <span className="ml-2 text-[11px] font-normal text-muted">
+          <Panel flush>
+            <PanelHeader
+              title="系统负载与磁盘占用"
+              // 只画首个挂载点，点名是哪个盘，否则「磁盘」是句无从核对的话。
+              // 带上「挂载点」前缀：根分区的 mount 就是一个 "/"，裸挂在标题后像打错的斜杠
+              description={
+                diskMount && (
+                  <>
                     挂载点 <span className="font-mono">{diskMount}</span>
-                  </span>
-                )}
-              </CardTitle>
-              <Legend
-                items={[
-                  { color: SERIES.load1.color, label: 'Load 1（左轴）' },
-                  { color: SERIES.disk_pct.color, label: '磁盘 %（右轴）' },
-                ]}
-              />
-            </CardHeader>
-            <CardContent>
+                  </>
+                )
+              }
+              actions={
+                <ChartLegend
+                  items={[
+                    { color: SERIES.load1.color, label: 'Load 1（左轴）' },
+                    { color: SERIES.disk_pct.color, label: '磁盘 %（右轴）' },
+                  ]}
+                />
+              }
+            />
+            <PanelBody>
               <ResponsiveContainer width="100%" height={260}>
                 {/* 负载（约 0–3）与磁盘占用（约 60–80%）量级差一个数量级，
-                    共用一根 Y 轴会把负载压成一条贴底的直线，故拆双轴并给轴染上系列色 */}
+                    共用一根 Y 轴会把负载压成一条贴底的直线，故拆双轴 */}
                 <LineChart data={chart} margin={{ ...CHART_MARGIN, right: 0 }}>
-                  <CartesianGrid vertical={false} stroke="var(--border)" />
+                  <CartesianGrid {...chartGrid} />
                   <XAxis {...TIME_AXIS} />
-                  <YAxis
-                    yAxisId="load"
-                    width={40}
-                    axisLine={false}
-                    tickLine={false}
-                    // 图例已标注左/右轴归属，刻度再染成系列色纯属重复，而 amber 在浅色底上不足 3:1
-                    tick={{ ...AXIS_TICK, fill: 'var(--muted)' }}
-                  />
+                  <YAxis yAxisId="load" width={40} axisLine={false} tickLine={false} tick={chartAxisTick} />
                   <YAxis
                     yAxisId="disk"
                     orientation="right"
@@ -344,38 +259,17 @@ export function MetricsPage() {
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(v: number) => `${v}%`}
-                    tick={{ ...AXIS_TICK, fill: 'var(--muted)' }}
+                    tick={chartAxisTick}
                   />
-                  <Tooltip
-                    content={<ChartTooltip />}
-                    cursor={{ stroke: 'var(--border-strong)', strokeWidth: 1 }}
-                  />
-                  <Line
-                    yAxisId="load"
-                    type="monotone"
-                    dataKey="load1"
-                    stroke={SERIES.load1.color}
-                    dot={false}
-                    strokeWidth={1.75}
-                    activeDot={{ r: 3, strokeWidth: 0 }}
-                    isAnimationActive={false}
-                  />
-                  <Line
-                    yAxisId="disk"
-                    type="monotone"
-                    dataKey="disk_pct"
-                    stroke={SERIES.disk_pct.color}
-                    dot={false}
-                    strokeWidth={1.75}
-                    activeDot={{ r: 3, strokeWidth: 0 }}
-                    isAnimationActive={false}
-                  />
+                  <Tooltip content={tooltip} cursor={chartCursor} />
+                  <Line yAxisId="load" {...seriesProps('load1')} />
+                  <Line yAxisId="disk" {...seriesProps('disk_pct')} />
                 </LineChart>
               </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        </div>
+            </PanelBody>
+          </Panel>
+        </PanelGrid>
       )}
-    </PageTransition>
+    </>
   )
 }

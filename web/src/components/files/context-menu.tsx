@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/cn'
+import { menuContentClass, menuItemClass, menuSeparatorClass } from '@/components/ui/dropdown-menu'
+import { Kbd } from '@/components/ui/kbd'
 
 export type MenuItem =
   | {
@@ -55,13 +57,13 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
     <div
       ref={ref}
       role="menu"
-      className="fixed z-[70] min-w-[210px] overflow-hidden rounded-[12px] border border-border bg-surface/95 p-1 shadow-pop backdrop-blur"
+      className={cn(menuContentClass, 'fixed z-60 min-w-52')}
       style={{ left: pos.x || menu.x, top: pos.y || menu.y }}
       onContextMenu={(event) => event.preventDefault()}
     >
       {menu.items.map((item, index) =>
         item === 'separator' ? (
-          <div key={`sep-${index}`} className="my-1 h-px bg-border" />
+          <div key={`sep-${index}`} className={menuSeparatorClass} />
         ) : (
           <button
             key={item.label}
@@ -73,13 +75,14 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
               item.onSelect()
             }}
             className={cn(
-              'flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-40',
-              item.danger ? 'text-danger hover:bg-danger/10' : 'text-text hover:bg-surface-2',
+              menuItemClass,
+              'w-full text-left transition-colors duration-100 hover:bg-surface-2 focus-visible:bg-surface-2 disabled:pointer-events-none disabled:opacity-40',
+              item.danger ? 'text-danger hover:bg-danger-soft' : 'text-text',
             )}
           >
             <span className={cn('grid size-4 shrink-0 place-items-center', item.danger ? 'text-danger' : 'text-muted')}>{item.icon}</span>
             <span className="flex-1 truncate">{item.label}</span>
-            {item.shortcut && <kbd className="font-mono text-[10.5px] text-faint">{item.shortcut}</kbd>}
+            {item.shortcut && <Kbd>{item.shortcut}</Kbd>}
           </button>
         ),
       )}

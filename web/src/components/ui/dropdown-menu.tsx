@@ -2,22 +2,26 @@ import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { forwardRef } from 'react'
 import { cn } from '@/lib/cn'
 
+/** 菜单外观常量：下拉菜单与文件页右键菜单共用 */
+export const menuContentClass = 'z-50 min-w-40 rounded-lg border border-border bg-surface p-1 shadow-pop'
+// hover / focus-visible 给原生 button 实现的菜单（文件页右键菜单）用，Radix 项靠 data-highlighted
+export const menuItemClass =
+  'flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm select-none outline-none hover:bg-surface-2 focus-visible:bg-surface-2 data-[highlighted]:bg-surface-2'
+export const menuSeparatorClass = 'my-1 h-px bg-border'
+
 export const DropdownMenu = DropdownMenuPrimitive.Root
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 
 export const DropdownMenuContent = forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(function DropdownMenuContent({ className, sideOffset = 6, ...props }, ref) {
+>(function DropdownMenuContent({ className, sideOffset = 4, ...props }, ref) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
-        className={cn(
-          'z-50 min-w-40 rounded-[12px] border border-border bg-surface p-1 shadow-pop',
-          className,
-        )}
+        className={cn(menuContentClass, className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>
@@ -31,23 +35,14 @@ export const DropdownMenuItem = forwardRef<
   return (
     <DropdownMenuPrimitive.Item
       ref={ref}
-      className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-[13px] select-none',
-        'data-[highlighted]:bg-surface-2 data-[highlighted]:outline-none',
-        danger ? 'text-danger' : 'text-text',
-        className,
-      )}
+      className={cn(menuItemClass, danger ? 'text-danger' : 'text-text', className)}
       {...props}
     />
   )
 })
 
-export const DropdownMenuSeparator = () => (
-  <DropdownMenuPrimitive.Separator className="my-1 h-px bg-border" />
-)
+export const DropdownMenuSeparator = () => <DropdownMenuPrimitive.Separator className={menuSeparatorClass} />
 
 export const DropdownMenuLabel = ({ children }: { children: React.ReactNode }) => (
-  <DropdownMenuPrimitive.Label className="px-2.5 py-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">
-    {children}
-  </DropdownMenuPrimitive.Label>
+  <DropdownMenuPrimitive.Label className="px-2 py-1 text-xs text-faint">{children}</DropdownMenuPrimitive.Label>
 )

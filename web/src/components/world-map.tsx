@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoSphere } from 'd3-geo'
 import { feature, mesh } from 'topojson-client'
 import type { GeometryCollection, Topology } from 'topojson-specification'
 import type { Feature, Geometry, LineString } from 'geojson'
 import { ArrowsIn, Minus, Plus } from '@phosphor-icons/react'
+import { Button } from '@/components/ui/button'
+import { chartTooltipClass } from '@/components/ui/chart'
 // 1:50m 精度：香港、新加坡等小面积国家/地区在 110m 数据里根本不存在，着色会落空
 import world from 'world-atlas/countries-50m.json'
 import { cn } from '@/lib/cn'
@@ -74,7 +76,6 @@ export function WorldMap({
   /** 叠加在地图上的内容（图例、选中详情等） */
   children?: React.ReactNode
 }) {
-  const uid = useId().replace(/:/g, '')
   const wrapRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const [view, setView] = useState({ k: 1, x: 0, y: 0 })
@@ -218,17 +219,8 @@ export function WorldMap({
           if (event.target === event.currentTarget && !drag.current?.moved) onSelect?.(null)
         }}
       >
-        <defs>
-          <radialGradient id={`ocean-${uid}`} cx="50%" cy="42%" r="72%">
-            <stop offset="0%" stopColor="var(--map-ocean-1)" />
-            <stop offset="100%" stopColor="var(--map-ocean-2)" />
-          </radialGradient>
-          <filter id={`glow-${uid}`} x="-100%" y="-100%" width="300%" height="300%">
-            <feGaussianBlur stdDeviation="2.4" />
-          </filter>
-        </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${scale})`}>
-          <path d={basePaths.sphere} fill={`url(#ocean-${uid})`} stroke="var(--map-edge)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <path d={basePaths.sphere} fill="var(--map-ocean)" stroke="var(--border)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           <path d={basePaths.graticule} fill="none" stroke="var(--map-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
           {countryLayer}
           <path d={basePaths.borders} fill="none" stroke="var(--map-border)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" pointerEvents="none" />
@@ -255,8 +247,8 @@ export function WorldMap({
                   strokeOpacity={active ? 0.7 : 0.18}
                   strokeWidth={active ? 1.6 : 1}
                   strokeLinecap="round"
+                  strokeDasharray="3 5"
                   vectorEffect="non-scaling-stroke"
-                  className="map-arc"
                   pointerEvents="none"
                 />
               )
@@ -265,10 +257,9 @@ export function WorldMap({
           {originXY && origin && (
             <g
               transform={`translate(${originXY[0]},${originXY[1]})`}
-              onMouseMove={(event) => showTip(event, { title: origin.title, subtitle: origin.subtitle, color: 'var(--accent-2)' })}
+              onMouseMove={(event) => showTip(event, { title: origin.title, subtitle: origin.subtitle, color: 'var(--text)' })}
               onMouseLeave={() => setTip(null)}
             >
-              <circle r={markerR * 2.4} fill="var(--accent-2)" className="map-pulse" />
               <rect
                 x={-markerR}
                 y={-markerR}
@@ -276,7 +267,7 @@ export function WorldMap({
                 height={markerR * 2}
                 rx={markerR * 0.4}
                 transform="rotate(45)"
-                fill="var(--accent-2)"
+                fill="var(--text)"
                 stroke="var(--surface)"
                 strokeWidth={1.6}
                 vectorEffect="non-scaling-stroke"
@@ -303,14 +294,12 @@ export function WorldMap({
                 }
                 onMouseLeave={() => setTip(null)}
               >
-                <circle r={r * 2.8} fill={point.color} className="map-pulse" />
-                <circle r={r * 1.9} fill={point.color} opacity={0.35} filter={`url(#glow-${uid})`} />
                 {selected && (
                   <circle r={r * 2.1} fill="none" stroke={point.color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
                 )}
                 <circle r={r} fill={point.color} stroke="var(--surface)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
                 {point.count && point.count > 1 ? (
-                  <text textAnchor="middle" dy="0.36em" fontSize={r * 1.25} fontWeight={700} fill="#fff" pointerEvents="none">
+                  <text textAnchor="middle" dy="0.36em" fontSize={r * 1.25} fontWeight={600} fill="var(--accent-fg)" pointerEvents="none">
                     {point.count}
                   </text>
                 ) : null}
@@ -334,22 +323,15 @@ export function WorldMap({
       </svg>
 
       {interactive && (
-        <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-border bg-surface/85 shadow-card backdrop-blur">
+        <div className="absolute top-3 right-3 flex flex-col gap-1">
           {[
-            { label: '放大', icon: <Plus size={14} weight="bold" />, run: () => zoomAt(1.5) },
-            { label: '缩小', icon: <Minus size={14} weight="bold" />, run: () => zoomAt(1 / 1.5) },
-            { label: '复位', icon: <ArrowsIn size={14} weight="bold" />, run: () => setView({ k: 1, x: 0, y: 0 }) },
+            { label: '放大', icon: <Plus size={14} />, run: () => zoomAt(1.5) },
+            { label: '缩小', icon: <Minus size={14} />, run: () => zoomAt(1 / 1.5) },
+            { label: '复位', icon: <ArrowsIn size={14} />, run: () => setView({ k: 1, x: 0, y: 0 }) },
           ].map((button) => (
-            <button
-              key={button.label}
-              type="button"
-              aria-label={button.label}
-              title={button.label}
-              onClick={button.run}
-              className="grid size-8 place-items-center text-muted transition-colors hover:bg-surface-2 hover:text-text [&+button]:border-t [&+button]:border-border"
-            >
+            <Button key={button.label} size="icon-sm" aria-label={button.label} title={button.label} onClick={button.run}>
               {button.icon}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -358,22 +340,22 @@ export function WorldMap({
 
       {tip && (
         <div
-          className="pointer-events-none absolute z-20 max-w-[240px] min-w-[140px] rounded-[10px] border border-border bg-surface/95 px-3 py-2 text-[12px] shadow-pop backdrop-blur"
+          className={cn(chartTooltipClass, 'pointer-events-none absolute z-20 max-w-60')}
           style={{
             left: Math.min(Math.max(tip.x, 90), (wrapRef.current?.clientWidth ?? 9999) - 90),
             top: tip.y,
             transform: 'translate(-50%, calc(-100% - 14px))',
           }}
         >
-          <p className="flex items-center gap-1.5 font-semibold text-text">
-            {tip.color && <span className="size-2 shrink-0 rounded-full" style={{ background: tip.color }} />}
+          <p className="flex items-center gap-1.5 font-medium text-text">
+            {tip.color && <span className="size-2 shrink-0 rounded-sm" style={{ background: tip.color }} />}
             <span className="truncate">{tip.title}</span>
           </p>
           {tip.subtitle && <p className="mt-0.5 text-muted">{tip.subtitle}</p>}
           {tip.lines && tip.lines.length > 0 && (
             <ul className="mt-1.5 space-y-0.5 border-t border-border pt-1.5">
               {tip.lines.map((line) => (
-                <li key={line} className="truncate font-mono text-[11px] text-text">
+                <li key={line} className="truncate font-mono text-2xs text-text">
                   {line}
                 </li>
               ))}

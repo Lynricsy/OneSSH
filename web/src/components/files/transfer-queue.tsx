@@ -13,7 +13,9 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { fsApi, uploadWithProgress, type Conflict, type Transfer, type UploadHandle } from '@/api/fs'
-import { cn } from '@/lib/cn'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { formatSize } from '@/lib/file-types'
 
 export type UploadTask = {
@@ -179,13 +181,7 @@ export function useTransfers() {
   return { transfers: query.data ?? [], start, cancel }
 }
 
-function Bar({ value, tone }: { value: number; tone: string }) {
-  return (
-    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-      <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${Math.min(100, Math.max(0, value * 100))}%`, background: tone }} />
-    </div>
-  )
-}
+type ProgressTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral'
 
 const speed = (bytes: number, startedAt?: number) => {
   if (!startedAt) return ''
@@ -227,18 +223,17 @@ export function TransferPanel({
   if (uploads.length === 0 && visibleTransfers.length === 0) return null
 
   return (
-    <div className="fixed right-4 bottom-4 z-40 w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-border bg-surface/95 shadow-pop backdrop-blur">
+    <div className="fixed right-4 bottom-4 z-40 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-surface shadow-pop">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2.5 border-b border-border px-3.5 py-2.5 text-left"
+        aria-expanded={open}
+        className="flex h-10 w-full items-center gap-2 px-3 text-left transition-colors duration-100 hover:bg-bg focus-visible:-outline-offset-2"
       >
-        <span className="grid size-7 place-items-center rounded-[8px] bg-accent-soft text-accent">
-          <ArrowsLeftRight size={15} weight="bold" />
-        </span>
-        <span className="flex-1 text-[13px] font-semibold text-text">
+        <ArrowsLeftRight className="shrink-0 text-muted" />
+        <span className="flex-1 truncate text-sm font-semibold text-text">
           传输队列
-          <span className="ml-2 text-[12px] font-normal text-muted">
+          <span className="ml-2 text-xs font-normal text-muted">
             {active > 0 ? `${active} 项进行中` : failed > 0 ? '' : '全部完成'}
             {failed > 0 && <span className="text-danger">{active > 0 ? ' · ' : ''}{failed} 项失败</span>}
           </span>
@@ -246,42 +241,39 @@ export function TransferPanel({
         {open ? <CaretDown size={14} className="text-muted" /> : <CaretUp size={14} className="text-muted" />}
       </button>
       {open && (
-        <div className="max-h-[360px] space-y-1.5 overflow-y-auto p-2">
+        <ul className="max-h-[360px] divide-y divide-border overflow-y-auto border-t border-border">
           {visibleTransfers.map((t) => {
             const ratio = t.total_bytes ? t.done_bytes / t.total_bytes : t.total_files ? t.done_files / t.total_files : t.status === 'running' ? 0 : 1
-            const tone = t.status === 'failed' ? '#f43f5e' : t.status === 'partial' ? '#f59e0b' : t.status === 'cancelled' ? '#94a3b8' : 'var(--accent)'
+            const tone: ProgressTone = t.status === 'failed' ? 'danger' : t.status === 'partial' ? 'warning' : t.status === 'cancelled' ? 'neutral' : 'accent'
             return (
-              <div key={t.id} className="rounded-[10px] border border-border bg-surface px-3 py-2">
-                <div className="flex items-center gap-2 text-[12px]">
-                  <span className={cn('rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-semibold', t.op === 'move' ? 'bg-[var(--accent-2)]/15 text-[var(--accent-2)]' : 'bg-accent-soft text-accent')}>
-                    {t.op === 'move' ? '移动' : '复制'}
-                  </span>
+              <li key={t.id} className="px-3 py-2">
+                <div className="flex items-center gap-2 text-xs">
+                  <Badge variant={t.op === 'move' ? 'info' : 'default'}>{t.op === 'move' ? '移动' : '复制'}</Badge>
                   <span className="min-w-0 flex-1 truncate text-text">
                     {t.src_paths.length === 1 ? t.src_paths[0].split('/').pop() : `${t.src_paths.length} 项`}
                     <span className="text-muted"> · {t.src_host} → {t.dst_host}</span>
                   </span>
                   {t.status === 'running' ? (
-                    <button type="button" title="取消" onClick={() => onCancelTransfer(t.id)} className="text-muted hover:text-danger">
+                    <Button variant="ghost" size="icon-xs" title="取消" aria-label="取消" onClick={() => onCancelTransfer(t.id)} className="hover:text-danger">
                       <Prohibit size={14} />
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
                       title="移除"
+                      aria-label="移除"
                       onClick={() => {
                         setDismissed((s) => new Set(s).add(t.id))
                         onCancelTransfer(t.id, true)
                       }}
-                      className="text-muted hover:text-text"
                     >
-                      <X size={13} />
-                    </button>
+                      <X size={14} />
+                    </Button>
                   )}
                 </div>
-                <div className="mt-1.5">
-                  <Bar value={ratio} tone={tone} />
-                </div>
-                <p className="mt-1 flex justify-between gap-2 text-[11px] text-muted">
+                <Progress className="mt-1.5" value={ratio} tone={tone} />
+                <p className="mt-1 flex justify-between gap-2 text-xs text-muted">
                   <span className="truncate" title={t.current || t.dst_dir}>
                     {t.status === 'running'
                       ? t.current
@@ -293,59 +285,59 @@ export function TransferPanel({
                           ? '已取消'
                           : `${t.errors.length} 项失败：${t.errors[0] ?? ''}`}
                   </span>
-                  <span className="shrink-0 tabular-nums">
+                  <span className="shrink-0">
                     {t.total_bytes ? `${formatSize(t.done_bytes)} / ${formatSize(t.total_bytes)}` : `${t.done_files}/${t.total_files}`}
                   </span>
                 </p>
-              </div>
+              </li>
             )
           })}
           {uploads
             .slice()
             .reverse()
             .map((u) => {
-              const tone = u.status === 'failed' ? '#f43f5e' : u.status === 'cancelled' ? '#94a3b8' : u.status === 'done' ? '#22c55e' : 'var(--accent)'
+              const tone: ProgressTone = u.status === 'failed' ? 'danger' : u.status === 'cancelled' ? 'neutral' : u.status === 'done' ? 'success' : 'accent'
               return (
-                <div key={u.id} className="rounded-[10px] border border-border bg-surface px-3 py-2">
-                  <div className="flex items-center gap-2 text-[12px]">
+                <li key={u.id} className="px-3 py-2">
+                  <div className="flex items-center gap-2 text-xs">
                     {u.status === 'done' ? (
-                      <CheckCircle size={14} weight="fill" className="text-success" />
+                      <CheckCircle size={14} className="shrink-0 text-success" />
                     ) : u.status === 'failed' ? (
-                      <WarningCircle size={14} weight="fill" className="text-danger" />
+                      <WarningCircle size={14} className="shrink-0 text-danger" />
                     ) : (
-                      <CloudArrowUp size={14} className="text-accent" />
+                      <CloudArrowUp size={14} className="shrink-0 text-accent" />
                     )}
                     <span className="min-w-0 flex-1 truncate text-text" title={u.dest}>
                       {u.name}
                       <span className="text-muted"> → {u.hostName}</span>
                     </span>
                     {(u.status === 'uploading' || u.status === 'queued') && (
-                      <button type="button" title="取消" onClick={() => onCancelUpload(u.id)} className="text-muted hover:text-danger">
+                      <Button variant="ghost" size="icon-xs" title="取消" aria-label="取消" onClick={() => onCancelUpload(u.id)} className="hover:text-danger">
                         <Prohibit size={14} />
-                      </button>
+                      </Button>
                     )}
                   </div>
-                  <div className="mt-1.5">
-                    <Bar value={u.size ? u.loaded / u.size : u.status === 'done' ? 1 : 0} tone={tone} />
-                  </div>
-                  <p className="mt-1 flex justify-between gap-2 text-[11px] text-muted">
+                  <Progress className="mt-1.5" value={u.size ? u.loaded / u.size : u.status === 'done' ? 1 : 0} tone={tone} />
+                  <p className="mt-1 flex justify-between gap-2 text-xs text-muted">
                     <span className="truncate">
                       {u.status === 'queued' ? '排队中' : u.status === 'uploading' ? speed(u.loaded, u.startedAt) || '上传中' : u.status === 'done' ? '已完成' : u.error}
                     </span>
-                    <span className="shrink-0 tabular-nums">
+                    <span className="shrink-0">
                       {formatSize(u.loaded)} / {formatSize(u.size)}
                     </span>
                   </p>
-                </div>
+                </li>
               )
             })}
           {uploads.some((u) => u.status !== 'queued' && u.status !== 'uploading') && (
-            <button type="button" onClick={onClearUploads} className="flex w-full items-center justify-center gap-1.5 py-1 text-[12px] text-muted hover:text-text">
-              <Trash size={12} />
-              清除已结束的上传
-            </button>
+            <li className="flex justify-center px-3 py-1">
+              <Button variant="ghost" size="sm" onClick={onClearUploads}>
+                <Trash size={14} />
+                清除已结束的上传
+              </Button>
+            </li>
           )}
-        </div>
+        </ul>
       )}
     </div>
   )

@@ -9,7 +9,7 @@ export const Label = forwardRef<
   return (
     <LabelPrimitive.Root
       ref={ref}
-      className={cn('text-[13px] font-medium text-text select-none', className)}
+      className={cn('text-sm font-medium text-text select-none', className)}
       {...props}
     />
   )
