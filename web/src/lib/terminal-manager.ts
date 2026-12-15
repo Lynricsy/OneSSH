@@ -383,10 +383,16 @@ class TerminalManager {
     session.ws = undefined
   }
 
+  /** 输入的去向：开启同步输入时是所有已连接的会话，否则只有 id 自己 */
+  private targets(id: string): TermSession[] {
+    if (this.broadcast) return this.list().filter((s) => s.status === 'connected')
+    const s = this.sessions.get(id)
+    return s ? [s] : []
+  }
+
   /** 键盘输入：开启同步输入时广播到所有已连接的会话 */
   input(id: string, data: string) {
-    const targets = this.broadcast ? this.list().filter((s) => s.status === 'connected') : [this.sessions.get(id)].filter(Boolean)
-    for (const s of targets as TermSession[]) this.sendRaw(s, data)
+    for (const s of this.targets(id)) this.sendRaw(s, data)
   }
 
   private sendRaw(s: TermSession, data: string) {
@@ -402,11 +408,13 @@ class TerminalManager {
     this.sessions.get(id)?.term?.focus()
   }
 
-  /** 粘贴文本：按会话自己的括号粘贴模式转换后发送（开启同步输入时同样广播） */
+  /**
+   * 粘贴文本（开启同步输入时同样广播）。括号粘贴模式按每个目标会话各自的状态转换：
+   * 源会话里是没开括号粘贴的程序、目标会话是开了的 shell 时，目标若收到裸回车会把多行逐行执行。
+   */
   paste(id: string, text: string) {
-    const term = this.sessions.get(id)?.term
-    if (!term || !text) return
-    this.input(id, pasteInput(text, term.hasBracketedPaste()))
+    if (!text) return
+    for (const s of this.targets(id)) if (s.term) this.sendRaw(s, pasteInput(text, s.term.hasBracketedPaste()))
   }
 
   async pasteFromClipboard(id: string) {
