@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -171,7 +172,73 @@ func ReplaceFile(c Renamer, tmp, dst string) (fallback bool, err error) {
 	_ = c.Remove(bak)
 	return true, nil
 }
-func (m *Manager) Write(ctx context.Context, host, file string, data []byte, mode os.FileMode) (WriteResult, error) {
+
+// WriteFile 把 data 写成远端文件 p 的完整内容。perm 为 nil 表示不指定权限：新建文件用 0644，已有文件保留原权限。
+//
+// p 已存在时原地覆盖：打开原文件写入新内容、再截掉多余的尾部，inode 不变，所以符号链接（写到链接目标）、
+// 硬链接、属主属组、ACL 与容器的单文件 bind mount 都保持原样——换成新 inode 的 rename 会把链接替换成普通文件，
+// 让挂载进容器的旧 inode 与宿主机上的新文件对不上。先写后截断，文件任何时刻都不会是空的；
+// 代价是写到一半断开时会留下新旧混合的内容，与 vim、VS Code 等编辑器的原地保存相同，错误信息会说明这一点。
+// 覆盖需要文件本身可写：只读文件会报权限错误，而不是像 rename 那样凭目录写权限悄悄换掉。
+//
+// p 不存在时先写同目录临时文件再 rename，读者不会看到写了一半的新文件；fallback 的含义同 ReplaceFile。
+func WriteFile(c *sftp.Client, p string, data []byte, perm *os.FileMode) (fallback bool, err error) {
+	info, err := c.Stat(p)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return createFile(c, p, data, perm)
+	case err != nil:
+		return false, err
+	case !info.Mode().IsRegular():
+		return false, fmt.Errorf("%s 不是普通文件，拒绝覆盖", p)
+	}
+	f, err := c.OpenFile(p, os.O_WRONLY)
+	if err != nil {
+		return false, err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Truncate(int64(len(data)))
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, fmt.Errorf("原地写入 %s 失败，文件可能只写入了部分新内容：%w", p, err)
+	}
+	if perm != nil {
+		return false, c.Chmod(p, *perm)
+	}
+	return false, nil
+}
+
+// createFile 新建 p：先写同目录临时文件并设好权限，再 rename 到位。
+func createFile(c *sftp.Client, p string, data []byte, perm *os.FileMode) (bool, error) {
+	mode := os.FileMode(0o644)
+	if perm != nil {
+		mode = *perm
+	}
+	tmp := p + ".onessh-tmp-" + randomSuffix()
+	f, err := c.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
+		return false, err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = c.Chmod(tmp, mode)
+	}
+	if err != nil {
+		_ = c.Remove(tmp)
+		return false, err
+	}
+	return ReplaceFile(c, tmp, p)
+}
+
+// Write 写入整个文件，语义见 WriteFile；父目录不存在时自动创建。
+func (m *Manager) Write(ctx context.Context, host, file string, data []byte, perm *os.FileMode) (WriteResult, error) {
 	c, err := m.Clients.Get(ctx, host)
 	if err != nil {
 		return WriteResult{}, err
@@ -183,31 +250,12 @@ func (m *Manager) Write(ctx context.Context, host, file string, data []byte, mod
 	if err = c.MkdirAll(path.Dir(file)); err != nil {
 		return WriteResult{}, err
 	}
-	tmp := file + ".onessh-tmp-" + randomSuffix()
-	f, err := c.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
-	if err != nil {
-		return WriteResult{}, err
-	}
-	n, copyErr := io.Copy(f, bytes.NewReader(data))
-	closeErr := f.Close()
-	if copyErr != nil {
-		c.Remove(tmp)
-		return WriteResult{}, copyErr
-	}
-	if closeErr != nil {
-		c.Remove(tmp)
-		return WriteResult{}, closeErr
-	}
-	if err = c.Chmod(tmp, mode); err != nil {
-		c.Remove(tmp)
-		return WriteResult{}, err
-	}
-	nonAtomic, err := ReplaceFile(c, tmp, file)
+	nonAtomic, err := WriteFile(c, file, data, perm)
 	if err != nil {
 		return WriteResult{}, err
 	}
 	sum := sha256.Sum256(data)
-	out := WriteResult{SHA256: hex.EncodeToString(sum[:]), Bytes: n, NonAtomic: nonAtomic}
+	out := WriteResult{SHA256: hex.EncodeToString(sum[:]), Bytes: int64(len(data)), NonAtomic: nonAtomic}
 	if nonAtomic {
 		out.Warning = "目标服务器不支持覆盖 rename，已使用非原子回退"
 	}
@@ -232,7 +280,7 @@ func (m *Manager) Edit(ctx context.Context, host, file string, edits []Edit, exp
 		updated = strings.Replace(updated, e.OldText, e.NewText, 1)
 	}
 	diff, _ := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{A: difflib.SplitLines(string(data)), B: difflib.SplitLines(updated), FromFile: file, ToFile: file, Context: 3})
-	wr, err := m.Write(ctx, host, file, []byte(updated), 0o644)
+	wr, err := m.Write(ctx, host, file, []byte(updated), nil)
 	if err != nil {
 		return EditResult{}, err
 	}

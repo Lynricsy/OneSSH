@@ -159,7 +159,7 @@ flowchart LR
 | **授权** | MCP OAuth 2.1 授权码流程：S256 PKCE、动态客户端注册、刷新令牌轮换、授权时选择主机范围 |
 | **执行** | 持久 cwd/env 的命令会话、超时控制、并发批量执行、大输出转 artifact |
 | **任务** | 后台任务的启动、状态、日志与终止，远端不留常驻组件 |
-| **文件** | SFTP 读取、原子写入、`expected_sha256` 乐观锁编辑、目录浏览、跨主机传输 |
+| **文件** | SFTP 读取、写入（已有文件原地覆盖，保留 inode、符号链接、硬链接、属主与权限；新文件原子落盘）、`expected_sha256` 乐观锁编辑、目录浏览、跨主机传输 |
 | **搜索** | `grep` / `find` 优先调用远端 ripgrep / fd，缺失时使用临时静态 helper 或纯 SFTP 自动降级 |
 | **多媒体** | PNG、JPEG、GIF 首帧、WebP 的查看与缩放 |
 | **监控** | Linux CPU、内存、负载、磁盘指标采集，保留 7 天 |
@@ -388,7 +388,7 @@ export ONESSH_PATH_DENY='/etc/sudoers
 
 规则是绝对路径，或以 `~/` 开头（按目标主机的登录目录展开，即 SFTP 起始目录）；相对路径、`~user/…` 等写法启动即报错。匹配按路径分量：`/etc/ssh` 命中 `/etc/ssh` 与 `/etc/ssh/sshd_config`，不命中 `/etc/sshd`，末尾斜杠不影响语义。单列表上限 100 条、单条 512 字节。内置规则：`/etc/sudoers`、`/etc/sudoers.d`、`/etc/passwd`、`/etc/shadow`、`/etc/group`、`/etc/gshadow`、`/etc/pam.d`、`/etc/ssh`、`/etc/crontab`、`/etc/cron.d`、`/var/spool/cron`、`/etc/systemd/system`、`/etc/ld.so.preload`、`/etc/environment`、`/boot`、`/root`、`/proc`、`/sys`、`/dev`、`~/.ssh/authorized_keys`、`~/.ssh/authorized_keys2`、`~/.pam_environment`。需要让 Agent 维护 systemd 单元等场景时，复制这份列表删掉对应条目后写进 `ONESSH_PATH_DENY`。
 
-**符号链接与 `..`**：只比字面路径时，远端先 `ln -s /etc /tmp/x` 再写 `/tmp/x/sudoers` 就能绕过。启用后网关会经 SFTP 逐级 `lstat` / `readlink` 解析目标（不依赖各家实现语义不一的 SFTP `REALPATH`），`..` 按链接目标的真实父目录回退，不存在的目录按写入时 `MkdirAll` 会新建的普通目录处理，并比对三种形态，任一命中即拒绝：字面路径、末级链接也解引用的真实路径，以及**实际改写的目录项**（真实父目录 + 未解引用的末级名）。第三种不可省：写入以 rename 落盘，rename 跟随父目录中的链接却不跟随末级链接，父目录与末级都是链接时前两种都可能不命中，被替换的却是受保护目录项。放行后 `MkdirAll`、临时文件与 rename 都使用这个已校验的目录项，而不是把字面路径交给远端再解析一遍；目标必须以文件名结尾，以 `/`、`/.`、`/..` 结尾的路径直接拒绝。`~` 规则同时按登录目录的字面与真实形态展开。每级前缀的 `lstat` 并发发出，常见路径只多一两个 SFTP 往返，遇到符号链接再多一轮。解析失败（权限不足、链接环）时按拒绝处理；连不上主机仍照常报连接错误。
+**符号链接与 `..`**：只比字面路径时，远端先 `ln -s /etc /tmp/x` 再写 `/tmp/x/sudoers` 就能绕过。启用后网关会经 SFTP 逐级 `lstat` / `readlink` 解析目标（不依赖各家实现语义不一的 SFTP `REALPATH`），`..` 按链接目标的真实父目录回退，不存在的目录按写入时 `MkdirAll` 会新建的普通目录处理，并比对三种形态，任一命中即拒绝：字面路径、末级链接也解引用的真实路径，以及**实际改写的目录项**（真实父目录 + 未解引用的末级名）。第三种不可省：`file_transfer` 以 rename 落盘，rename 跟随父目录中的链接却不跟随末级链接，父目录与末级都是链接时前两种都可能不命中，被替换的却是受保护目录项。放行后不把字面路径交给远端再解析一遍：`file_write` / `file_edit` 原地覆盖已有文件、跟随末级链接，直接写已校验的真实路径，判定之后再改链接指向也改变不了落点；`file_transfer` 的 `MkdirAll`、临时文件与 rename 使用已校验的目录项；目标必须以文件名结尾，以 `/`、`/.`、`/..` 结尾的路径直接拒绝。`~` 规则同时按登录目录的字面与真实形态展开。每级前缀的 `lstat` 并发发出，常见路径只多一两个 SFTP 往返，遇到符号链接再多一轮。解析失败（权限不足、链接环）时按拒绝处理；连不上主机仍照常报连接错误。
 
 **边界**：判定与写入之间远端仍可能被改动（TOCTOU），`exec` 也能写任何文件，所以它和命令策略一样只拦误操作与明文 prompt injection，不是沙箱。规则按目标主机上的路径匹配，不会自动包含 OneSSH 自己的数据目录——网关本身也被纳管时，把宿主机上数据卷的实际路径（例如 Docker 卷的挂载源，而不是容器内的 `/data`）加进 `ONESSH_PATH_DENY`，避免 Agent 用 `file_write` 改写 `onessh.db` 或主密钥文件。WebUI 的文件接口属于管理员操作，不受路径策略约束。被拒绝的调用审计为 `outcome=denied`，`deny_reason` 以「路径策略」开头；服务器 `instructions` 也会告诉模型不要改用符号链接或别名路径重试。
 

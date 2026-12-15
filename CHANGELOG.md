@@ -2,6 +2,12 @@
 
 本文件记录 OneSSH 的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/)。
 
+## [Unreleased]
+
+### 修复
+
+- 在线编辑与 MCP `file_write` / `file_edit` 改为原地覆盖已有文件：不再换成新 inode，符号链接保持为链接并改写其目标，硬链接、属主属组与以单文件 bind mount 挂进容器的文件保持一致；`file_edit` 与未传 `mode` 的 `file_write` 保留原权限（此前固定写成 `0644`）。新文件仍先写临时文件再 rename。路径策略启用时，`file_write` / `file_edit` 放行后直接写已校验的真实路径（[#47](https://github.com/Lynricsy/OneSSH/issues/47)）。
+
 ## [0.2.1] - 2026-12-15
 
 ### 新增

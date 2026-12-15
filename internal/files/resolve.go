@@ -20,11 +20,12 @@ type RemoteFS interface {
 type Target struct {
 	// Path 是 ~ 与相对路径展开后按字面规范化的绝对路径。
 	Path string
-	// Entry 是写入实际替换的目录项：真实父目录 + 未解引用的末级名。
-	// Write/Transfer 以 rename 落盘，rename 跟随父目录中的符号链接、却不跟随末级链接，
-	// 替换的正是这个目录项；它必须交给写入方作为唯一目标，见 mcpserver.writeTarget。
+	// Entry 是 rename 落盘时实际替换的目录项：真实父目录 + 未解引用的末级名。
+	// Transfer 以 rename 落盘，rename 跟随父目录中的符号链接、却不跟随末级链接，
+	// 替换的正是这个目录项；它必须交给这类写入方作为唯一目标，见 mcpserver.writeTarget。
 	Entry string
 	// Real 是沿符号链接逐级解析后的真实路径，末级链接也解引用；不存在的尾部按字面拼接。
+	// Write 原地覆盖已有文件、跟随末级链接，改写的正是它，见 WriteFile。
 	Real string
 	// Homes 是登录目录的字面与真实形态（去重），只在 withHome 时填充。
 	Homes []string
