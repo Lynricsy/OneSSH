@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { FitAddon, Terminal as GhosttyTerminal, init as initGhostty, type ITheme } from 'ghostty-web'
+import { FitAddon, Ghostty, Terminal as GhosttyTerminal, type ITheme } from 'ghostty-web'
 import { toast } from 'sonner'
 
 /**
@@ -120,9 +120,18 @@ const DEFAULT_SETTINGS: TermSettings = {
 
 const HANDSHAKE_TIMEOUT = 15_000
 const FONT = '"JetBrainsMono Nerd Font Mono", "PingFang SC", "Microsoft YaHei", monospace'
-let ghosttyReady: Promise<void> | undefined
 let fontsReady: Promise<void> | undefined
 let seq = 0
+
+/**
+ * 把剪贴板文本转成发给远端的输入，与 xterm.js、iTerm2 等终端的粘贴一致：
+ * 换行统一为回车（键盘回车发的就是 \r，不少原始模式程序只认它）；程序开启括号粘贴时整体包进
+ * ESC[200~ … ESC[201~，并去掉内容里的 ESC[201~，免得粘贴内容提前结束括号、后半段被当作按键执行。
+ */
+function pasteInput(text: string, bracketed: boolean) {
+  const body = text.replace(/\r?\n/g, '\r')
+  return bracketed ? `\x1b[200~${body.split('\x1b[201~').join('')}\x1b[201~` : body
+}
 
 function loadSettings(): TermSettings {
   try {
@@ -201,6 +210,17 @@ class TerminalManager {
     const element = document.createElement('div')
     element.className = 'onessh-term'
     Object.assign(element.style, { width: '100%', height: '100%' })
+    // ghostty-web 的两条原生粘贴路径（隐藏 textarea 与容器）都不转换换行，容器那条还不包括号粘贴；
+    // 在捕获阶段统一接管，和 Ctrl+Shift+V、右键粘贴走同一套规则
+    element.addEventListener(
+      'paste',
+      (event) => {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        this.paste(id, event.clipboardData?.getData('text/plain') ?? '')
+      },
+      { capture: true },
+    )
     this.park().appendChild(element)
     const session: TermSession = {
       id, host, cwd: opts.cwd, label: opts.label, title: '', status: 'connecting', createdAt: Date.now(),
@@ -220,10 +240,12 @@ class TerminalManager {
     this.emit()
   }
 
-  private makeTerminal(session: TermSession) {
+  /** ghostty 只在 session.term 已存在（重连复用旧实例）时为空 */
+  private makeTerminal(session: TermSession, ghostty: Ghostty | undefined) {
     session.term?.dispose()
     session.element.innerHTML = ''
     const term = new GhosttyTerminal({
+      ghostty,
       cursorBlink: this.settings.cursorBlink,
       cursorStyle: this.settings.cursorStyle,
       fontFamily: FONT,
@@ -288,9 +310,11 @@ class TerminalManager {
     const token = ++session.attempt
     this.detachSocket(session)
     this.patch(id, { status: 'connecting', closedAt: undefined })
+    let ghostty: Ghostty | undefined
     try {
-      ghosttyReady ??= initGhostty()
-      await ghosttyReady
+      // 每个终端一份独立的 WASM 实例：ghostty-web 0.4.0 在共享实例里释放旧终端后，新终端会复用未清零的内存，
+      // 一打开就显示上一个会话残留的乱码（coder/ghostty-web#142）。实例随终端释放，重连沿用旧终端不重新加载
+      if (!session.term) ghostty = await Ghostty.load()
       // Canvas 不会在字体晚到后自动重绘；常规与粗体都必须先就绪，否则 ANSI Bold 会用非等宽字体画进单元格
       fontsReady ??= Promise.all([
         document.fonts.load('400 14px "JetBrainsMono Nerd Font Mono"'),
@@ -298,7 +322,6 @@ class TerminalManager {
       ]).then(() => undefined)
       await fontsReady
     } catch (error) {
-      ghosttyReady = undefined
       fontsReady = undefined
       if (session.attempt !== token) return
       toast.error(`终端初始化失败：${error instanceof Error ? error.message : String(error)}`)
@@ -308,7 +331,7 @@ class TerminalManager {
     if (session.attempt !== token || !this.sessions.has(id)) return
     // 重连沿用同一个终端实例：回滚缓冲区里之前的输出都还在
     const reconnecting = !!session.term
-    const term = session.term ?? this.makeTerminal(session)
+    const term = session.term ?? this.makeTerminal(session, ghostty)
     if (reconnecting) this.write(session, '\r\n\x1b[2m── 正在重新连接… ──\x1b[0m\r\n')
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
@@ -379,12 +402,18 @@ class TerminalManager {
     this.sessions.get(id)?.term?.focus()
   }
 
-  async pasteFromClipboard(id: string) {
+  /** 粘贴文本：按会话自己的括号粘贴模式转换后发送（开启同步输入时同样广播） */
+  paste(id: string, text: string) {
     const term = this.sessions.get(id)?.term
-    if (!term) return
+    if (!term || !text) return
+    this.input(id, pasteInput(text, term.hasBracketedPaste()))
+  }
+
+  async pasteFromClipboard(id: string) {
+    if (!this.sessions.get(id)?.term) return
     try {
       const text = await navigator.clipboard.readText()
-      if (text) term.paste(text)
+      this.paste(id, text)
     } catch {
       toast.error('浏览器不允许读取剪贴板，请用 Ctrl+Shift+V 或在地址栏旁授予剪贴板权限')
     }
