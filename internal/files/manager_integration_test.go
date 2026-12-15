@@ -39,7 +39,7 @@ func TestRealSFTPWriteEditReadTransfer(t *testing.T) {
 	defer pool.Close()
 	m := New(pool, execx.New(data))
 	defer m.Clients.Close()
-	wr, err := m.Write(ctx, "ssh", "~/onessh-file-test/a.txt", []byte("one\ntwo\n"), 0o644)
+	wr, err := m.Write(ctx, "ssh", "~/onessh-file-test/a.txt", []byte("one\ntwo\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

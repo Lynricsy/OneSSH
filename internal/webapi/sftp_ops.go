@@ -645,13 +645,11 @@ func (a *API) sftpWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer editLocks.lock(host + "\x00" + p)()
-	mode := os.FileMode(0o644)
 	if info, err := c.Stat(p); err == nil {
 		if info.IsDir() {
 			apiError(w, 400, errors.New("这是一个目录"))
 			return
 		}
-		mode = info.Mode().Perm()
 		if in.ExpectedSHA256 != "" {
 			f, err := c.Open(p)
 			if err != nil {
@@ -679,8 +677,9 @@ func (a *API) sftpWrite(w http.ResponseWriter, r *http.Request) {
 		failStatus(w, err)
 		return
 	}
+	// 已有文件原地覆盖，保留 inode、符号链接、属主与权限，挂载进容器的文件不会与宿主机脱节
 	data := []byte(in.Content)
-	if _, err := atomicWrite(c, p, bytes.NewReader(data), mode); err != nil {
+	if _, err := files.WriteFile(c, p, data, nil); err != nil {
 		failStatus(w, err)
 		return
 	}

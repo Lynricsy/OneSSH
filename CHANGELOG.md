@@ -2,6 +2,13 @@
 
 本文件记录 OneSSH 的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/)。
 
+## [Unreleased]
+
+### 修复
+
+- 在线编辑与 MCP `file_write` / `file_edit` 改为原地覆盖已有文件：不再换成新 inode，符号链接保持为链接并改写其目标，硬链接、属主属组与以单文件 bind mount 挂进容器的文件保持一致；`file_edit` 与未传 `mode` 的 `file_write` 保留原权限（此前固定写成 `0644`）。新文件仍先写临时文件再 rename。路径策略启用时，`file_write` / `file_edit` 放行后直接写已校验的真实路径（[#47](https://github.com/Lynricsy/OneSSH/issues/47)）。
+- 终端：关闭会话后新开的会话不再显示上一个会话残留的乱码，每个终端使用独立的 Ghostty WASM 实例（上游 ghostty-web 0.4.0 复用未清零的 WASM 内存，[coder/ghostty-web#142](https://github.com/coder/ghostty-web/pull/142)）；粘贴时换行统一转为回车（`\r`），与 xterm.js、iTerm2 等终端一致，浏览器原生粘贴、Ctrl+Shift+V 与右键粘贴都按程序开启的括号粘贴模式包裹，并去掉内容里会提前结束括号粘贴的 `ESC[201~`（[#48](https://github.com/Lynricsy/OneSSH/issues/48)）。
+
 ## [0.2.1] - 2026-12-15
 
 ### 新增

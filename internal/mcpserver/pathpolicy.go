@@ -18,10 +18,12 @@ import (
 //   - 实际改写的目录项（真实父目录 + 未解引用的末级名）：rename 不跟随末级链接，
 //     父目录与末级都是链接时前两种都可能不命中，被替换的却是受保护目录项。
 //
-// 放行时返回目录项形态，让 MkdirAll、临时文件与 rename 都落在刚校验过的同一个目标上，
-// 而不是交回字面路径让远端再解析一遍。真实路径解析不出来时按拒绝处理（fail-closed），
+// 放行时返回刚校验过的形态，而不是交回字面路径让远端再解析一遍：inPlace 为 true（file_write / file_edit
+// 原地覆盖已有文件，跟随末级链接）时返回真实路径，写入不再经过任何链接，判定后被改指向的链接改变不了落点；
+// 否则（file_transfer 以 rename 落盘）返回目录项，MkdirAll、临时文件与 rename 都落在它上面。
+// 三种形态无论哪种写法都全部比对。真实路径解析不出来时按拒绝处理（fail-closed），
 // 连接本身失败则照常报连接错误——那不是策略结论。
-func (s *Server) writeTarget(ctx context.Context, host, file string) (string, *mcp.CallToolResult) {
+func (s *Server) writeTarget(ctx context.Context, host, file string, inPlace bool) (string, *mcp.CallToolResult) {
 	if !s.pathPolicy.Active() {
 		return file, nil
 	}
@@ -35,6 +37,9 @@ func (s *Server) writeTarget(ctx context.Context, host, file string) (string, *m
 	}
 	rule, matched, denied := s.pathPolicy.Check([]string{target.Path, target.Real, target.Entry}, target.Homes)
 	if !denied {
+		if inPlace {
+			return target.Real, nil
+		}
 		return target.Entry, nil
 	}
 	reason := fmt.Sprintf("路径策略拒绝规则命中：%s（目标 %s", rule, target.Path)

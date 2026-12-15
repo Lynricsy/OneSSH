@@ -202,6 +202,22 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 	if leftovers, _ := filepath.Glob(filepath.Join(root, "home/u/*.onessh-tmp-*")); len(leftovers) != 0 {
 		t.Fatalf("临时文件残留: %q", leftovers)
 	}
+
+	// 末级是链接的已有文件：放行后原地改写链接目标，链接本身不被替换成普通文件。
+	cfgLink := filepath.Join(root, "tmp/cfg-link")
+	if err := os.Symlink(root+"/home/u/via-link.txt", cfgLink); err != nil {
+		t.Fatal(err)
+	}
+	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "file_write", Arguments: map[string]any{"host": "box", "path": cfgLink, "content": "edited"}})
+	if err != nil || result.IsError {
+		t.Fatalf("经末级链接的写入应放行: %v %s", err, toolText(result))
+	}
+	if info, err := os.Lstat(cfgLink); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("末级链接不应被替换: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "home/u/via-link.txt")); err != nil || string(data) != "edited" {
+		t.Fatalf("链接目标内容 = %q, %v", data, err)
+	}
 }
 
 func TestPathPolicyInstructions(t *testing.T) {

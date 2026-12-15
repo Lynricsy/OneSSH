@@ -19,7 +19,7 @@ type FileWriteInput struct {
 	Host    string `json:"host" jsonschema:"SSH 主机名，取自 hosts_list"`
 	Path    string `json:"path" jsonschema:"远程文件路径，父目录不存在会自动创建"`
 	Content string `json:"content" jsonschema:"写入的完整文件内容，会覆盖原文件"`
-	Mode    string `json:"mode,omitempty" jsonschema:"八进制权限，例如 0644 或 0600，默认 0644"`
+	Mode    string `json:"mode,omitempty" jsonschema:"八进制权限，例如 0644 或 0600；不传时新建文件为 0644，已有文件保留原权限"`
 }
 type FileEditInput struct {
 	Host           string       `json:"host" jsonschema:"SSH 主机名，取自 hosts_list"`
@@ -62,25 +62,27 @@ func (s *Server) registerFiles(f *files.Manager) {
 	register[FileWriteInput, files.WriteResult](s, &mcp.Tool{
 		Name:  "file_write",
 		Title: "写入远程文件",
-		Description: "把 content 作为完整文件内容写到远程主机：先写同目录临时文件再 rename 覆盖，避免读到写了一半的文件；自动创建父目录，返回写入字节数与 SHA-256。" +
-			"这是整文件覆盖，只改局部请用 file_edit，否则会丢掉这次没写进 content 的内容。" +
-			"目标文件系统不支持覆盖 rename 时会退化为先删后写，结果里 non_atomic=true 并带 warning。",
+		Description: "把 content 作为完整文件内容写到远程主机，自动创建父目录，返回写入字节数与 SHA-256。" +
+			"已有文件原地覆盖（同一 inode）：符号链接写到链接目标，硬链接、属主与挂载进容器的文件保持不变，不传 mode 时保留原权限。" +
+			"新文件先写同目录临时文件再 rename，目标文件系统不支持覆盖 rename 时会退化为非原子写入，结果里 non_atomic=true 并带 warning。" +
+			"这是整文件覆盖，只改局部请用 file_edit，否则会丢掉这次没写进 content 的内容。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in FileWriteInput) (*mcp.CallToolResult, files.WriteResult, error) {
 		if _, err := AuthorizedHost(ctx, in.Host); err != nil {
 			return errorResult(err.Error()), files.WriteResult{}, nil
 		}
-		target, denied := s.writeTarget(ctx, in.Host, in.Path)
+		target, denied := s.writeTarget(ctx, in.Host, in.Path, true)
 		if denied != nil {
 			return denied, files.WriteResult{}, nil
 		}
-		mode := os.FileMode(0o644)
+		var mode *os.FileMode
 		if in.Mode != "" {
 			v, err := strconv.ParseUint(in.Mode, 8, 32)
 			if err != nil {
 				return errorResult("mode 必须是八进制权限"), files.WriteResult{}, nil
 			}
-			mode = os.FileMode(v)
+			perm := os.FileMode(v)
+			mode = &perm
 		}
 		out, err := f.Write(ctx, in.Host, target, []byte(in.Content), mode)
 		if err != nil {
@@ -93,13 +95,13 @@ func (s *Server) registerFiles(f *files.Manager) {
 		Title: "结构化编辑远程文件",
 		Description: "对远程文本文件做精确替换，是修改配置和代码的首选方式。每个 edit 的 old_text 必须在文件中恰好出现一次，否则整批编辑失败且文件保持原样——匹配不唯一时请把上下文写长一些。" +
 			"编辑按数组顺序依次应用，成功后返回统一 diff 和新的 SHA-256。传 expected_sha256（来自 file_read）可开启乐观锁，冲突时应重新 file_read 再重试。" +
-			"注意写回后权限固定为 0644，需要其他权限请改用 file_write 并指定 mode。",
+			"写回为原地覆盖，文件的权限、属主、符号链接与硬链接都保持不变。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true), IdempotentHint: false, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in FileEditInput) (*mcp.CallToolResult, files.EditResult, error) {
 		if _, err := AuthorizedHost(ctx, in.Host); err != nil {
 			return errorResult(err.Error()), files.EditResult{}, nil
 		}
-		target, denied := s.writeTarget(ctx, in.Host, in.Path)
+		target, denied := s.writeTarget(ctx, in.Host, in.Path, true)
 		if denied != nil {
 			return denied, files.EditResult{}, nil
 		}
@@ -141,7 +143,7 @@ func (s *Server) registerFiles(f *files.Manager) {
 		if _, err := AuthorizedHost(ctx, in.DstHost); err != nil {
 			return errorResult(err.Error()), files.TransferResult{}, nil
 		}
-		target, denied := s.writeTarget(ctx, in.DstHost, in.DstPath)
+		target, denied := s.writeTarget(ctx, in.DstHost, in.DstPath, false)
 		if denied != nil {
 			return denied, files.TransferResult{}, nil
 		}
