@@ -2,13 +2,17 @@
 
 本文件记录 OneSSH 的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/)。
 
-## [Unreleased]
+## [0.2.1] - 2026-12-15
 
 ### 新增
 
 - 系统设置新增「运行配置」：主机自动定位、监控轮询间隔与 embedding 服务（地址、模型、密钥）可在控制台修改并立即生效，无需重启；对应环境变量非空时以环境变量为准、控制台只读，已用 compose 管理的部署行为不变。embedding 密钥经主密钥加密保存，接口只报告是否已设置。同页只读展示公开地址、MCP 卡片、搜索 helper、禁用工具组、命令策略与路径策略的生效值。新增 `GET` / `PUT /api/v1/settings/runtime`；`GET /api/v1/system` 移除 `geoip` 字段（改由运行配置提供）（[#43](https://github.com/Lynricsy/OneSSH/issues/43)）。
 - 侧边栏 Logo 旁显示当前版本；有更新的正式发布时提示「可更新」，「系统设置 → 关于」给出发布说明与升级方法的链接。检查由浏览器直接查询 GitHub 最新发布，结果缓存 12 小时，网关服务器不发起对外请求，`dev` 等非发布构建不检查，可在「偏好」中关闭；README 新增「升级」一节（[#43](https://github.com/Lynricsy/OneSSH/issues/43)）。
 - 令牌页顶部新增「接入 MCP 客户端」：显示本实例的 MCP 地址（优先取 `ONESSH_PUBLIC_URL`，未设置时用当前访问地址），并给出通用 JSON、Claude Code、Codex 的 OAuth 接入写法；创建令牌后的弹窗附带已填好令牌的同款配置。`GET /api/v1/system` 新增 `public_url` 字段。非 HTTPS 部署下复制按钮回退到 `execCommand`（[#43](https://github.com/Lynricsy/OneSSH/issues/43)）。
+
+### 变更
+
+- Web 控制台视觉统一重做为「平面仪表」风格：全站一套设计令牌与共享组件。顶栏取消，搜索、网关状态、账户菜单与主题切换移入侧边栏，窄屏为顶条加抽屉；主机、密钥、令牌、任务、记忆等列表页统一为页头、统计行、工具栏与满幅表格（窄屏为行卡），密钥页由卡片改为表格；概览改为仪表网格，「主机脉搏」改为可横向比较的表格；文件、终端页占满一屏。浅色主题强调色加深为 `#0f766e`（白字对比度 3.74:1 → 5.47:1），终端窗格头部随终端配色派生。设置页 `?tab=` 为非法值时回落到「账户与密码」。路由、查询参数、本地偏好、快捷键与 API 均不变（[#46](https://github.com/Lynricsy/OneSSH/pull/46)）。
 
 ### 修复
 
