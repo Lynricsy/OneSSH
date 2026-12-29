@@ -105,7 +105,9 @@ func main() {
 	mux.HandleFunc("POST /oauth/token", oauthService.Token)
 	mux.Handle("GET /api/v1/oauth/authorization", adminAuth.Require(http.HandlerFunc(oauthService.AuthorizationInfo)))
 	mux.Handle("POST /api/v1/oauth/authorization", adminAuth.Require(http.HandlerFunc(oauthService.AuthorizationDecision)))
-	mux.Handle("/mcp", mcpserver.Handler(st, mcpService, oauthService.ResourceURLs))
+	mcpHTTP := mcpserver.Handler(st, mcpService, oauthService.ResourceURLs)
+	mux.Handle("/mcp", mcpHTTP)
+	mux.Handle("/mcp/uploads", mcpHTTP)
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", adminAuth.Require(adminAPI.Handler())))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Health(r.Context()); err != nil {

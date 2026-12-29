@@ -40,7 +40,7 @@ var All = []Definition{
 	{Exec, []string{"exec", "session_env", "output_read"}},
 	{Fanout, []string{"exec_many"}},
 	{Jobs, []string{"job_start", "job_list", "job_status", "job_logs", "job_kill"}},
-	{Files, []string{"file_read", "file_write", "file_edit", "file_list", "file_transfer"}},
+	{Files, []string{"file_read", "file_write", "file_edit", "file_list", "file_transfer", "file_upload"}},
 	{Search, []string{"grep", "find"}},
 	{Monitor, []string{"host_status"}},
 	{Image, []string{"image_view"}},

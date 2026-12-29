@@ -18,7 +18,7 @@ type FileReadInput struct {
 type FileWriteInput struct {
 	Host    string `json:"host" jsonschema:"SSH 主机名，取自 hosts_list"`
 	Path    string `json:"path" jsonschema:"远程文件路径，父目录不存在会自动创建"`
-	Content string `json:"content" jsonschema:"写入的完整文件内容，会覆盖原文件"`
+	Content string `json:"content" jsonschema:"完整 UTF-8 文本，覆盖而非追加；不会解码 Base64"`
 	Mode    string `json:"mode,omitempty" jsonschema:"八进制权限，例如 0644 或 0600；不传时新建文件为 0644，已有文件保留原权限"`
 }
 type FileEditInput struct {
@@ -42,6 +42,7 @@ type FileTransferInput struct {
 }
 
 func (s *Server) registerFiles(f *files.Manager) {
+	s.registerUpload()
 	register[FileReadInput, files.ReadResult](s, &mcp.Tool{
 		Name:  "file_read",
 		Title: "读取远程文件",
@@ -62,7 +63,7 @@ func (s *Server) registerFiles(f *files.Manager) {
 	register[FileWriteInput, files.WriteResult](s, &mcp.Tool{
 		Name:  "file_write",
 		Title: "写入远程文件",
-		Description: "把 content 作为完整文件内容写到远程主机，自动创建父目录，返回写入字节数与 SHA-256。" +
+		Description: "把 content 作为 UTF-8 文本写到远程主机，自动创建父目录，返回写入字节数与 SHA-256。本地二进制文件上传用 file_upload。" +
 			"已有文件原地覆盖（同一 inode）：符号链接写到链接目标，硬链接、属主与挂载进容器的文件保持不变，不传 mode 时保留原权限。" +
 			"新文件先写同目录临时文件再 rename，目标文件系统不支持覆盖 rename 时会退化为非原子写入，结果里 non_atomic=true 并带 warning。" +
 			"这是整文件覆盖，只改局部请用 file_edit，否则会丢掉这次没写进 content 的内容。",

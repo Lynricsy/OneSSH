@@ -244,6 +244,36 @@ mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"exec","argu
 ```
 
 <details>
+<summary><b>从本机上传二进制文件</b></summary>
+
+`file_upload` 只申请一次性上传凭据，不会读取客户端磁盘。Agent 需要能在文件所在的机器上执行 `curl` 或发送 HTTP 请求。只有远程 MCP 工具时可改用 WebUI 的文件管理上传；文件已在另一台授权主机上时用 `file_transfer`。`file_write` 用于整份 UTF-8 文本，不会解码 Base64。
+
+沿用上面的 `mcp` 函数和令牌。假设当前目录有 `build.tar.gz`，令牌可访问 `web-1`，本机已安装 `jq`、`sha256sum` 和 `curl`。示例中网关与上传端点均在 `http://localhost:8866`，部署时请换成实际的同一个 HTTPS 来源。
+
+```sh
+upload_build() {
+  digest=$(sha256sum build.tar.gz) || return 1
+  ticket=$(mcp "$(jq -nc --arg hash "${digest%% *}" '{
+    jsonrpc:"2.0", id:4, method:"tools/call",
+    params:{name:"file_upload", arguments:{host:"web-1", path:"~/build.tar.gz", sha256:$hash}}
+  }')" | jq -e '.result.structuredContent | select(.upload_token != null)') || return 1
+  url=$(printf '%s' "$ticket" | jq -r '.upload_url') || return 1
+  [ "$url" = 'http://localhost:8866/mcp/uploads' ] || return 1
+  printf '%s' "$ticket" | jq -r '"Authorization: Bearer " + .upload_token' |
+    curl --fail-with-body -sS -H @- -T build.tar.gz "$url"
+}
+upload_build
+```
+
+`PUT /mcp/uploads` 直接接收原始文件，要求 `Content-Length`，最大 8 GiB。成功返回 `bytes` 和网关计算的 `sha256`。申请时可省略 `sha256`；传入时，摘要不符返回 422，原文件不变。上传会自动创建父目录，写完临时文件再替换目标，**会换 inode，末级符号链接会被替换**，与原地编辑不同。
+
+- `upload_token` 仅用于该主机和路径，须在 5 分钟内开始上传，失败后重新申请。不要把它放进 URL、日志或聊天回复。不要把长期 MCP 令牌发到上传地址。
+- 上传前和替换目标前都会复查令牌、主机和路径策略。审计中的 `file_upload` 表示签发，`file_upload_put` 才是实际上传结果。禁用 `files` 组同时禁止两步。
+- 票据保存在内存中，重启失效；反向代理须将两步转给同一实例。生产环境设置 `ONESSH_PUBLIC_URL` 并转发 `/mcp/uploads`。Nginx 可在上传路径设置 `proxy_request_buffering off;`、`client_max_body_size 8g;`，按链路调整超时，避免代理先缓存整个文件导致票据过期。
+
+</details>
+
+<details>
 <summary><b>OAuth 端点与生产部署要求</b></summary>
 
 客户端会自动发现以下端点：
@@ -272,7 +302,7 @@ mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"exec","argu
 
 ### 交互卡片（MCP Apps）
 
-OneSSH 为**全部 32 个工具**各提供一张 [MCP Apps](https://modelcontextprotocol.io/) 交互卡片。支持该扩展的客户端（ChatGPT 网页版、Claude 网页版与桌面版、MCPJam Inspector 等）会把工具结果直接渲染成卡片，而不是一大段 JSON：命令输出带行号与折叠、文件编辑显示彩色 diff、目录可以点进去、资源指标画成用量条、图片直接显示。
+OneSSH 提供 32 张 [MCP Apps](https://modelcontextprotocol.io/) 交互卡片。`file_upload` 的结果含一次性凭据，不提供卡片，也不允许卡片回调。支持该扩展的客户端（ChatGPT 网页版、Claude 网页版与桌面版、MCPJam Inspector 等）会把其他工具结果直接渲染成卡片：命令输出带行号与折叠、文件编辑显示彩色 diff、目录可以点进去、资源指标画成用量条、图片直接显示。
 
 实现方式是标准的三件套，不依赖任何厂商私有协议：
 
@@ -295,7 +325,7 @@ OneSSH 为**全部 32 个工具**各提供一张 [MCP Apps](https://modelcontext
 | 执行 | `exec` | `exec` · `session_env` · `output_read` |
 | 批量执行 | `fanout` | `exec_many` |
 | 后台任务 | `jobs` | `job_start` · `job_list` · `job_status` · `job_logs` · `job_kill` |
-| 文件 | `files` | `file_read` · `file_write` · `file_edit` · `file_list` · `file_transfer` |
+| 文件 | `files` | `file_read` · `file_write` · `file_edit` · `file_list` · `file_transfer` · `file_upload` |
 | 搜索 | `search` | `grep` · `find` |
 | 监控 | `monitor` | `host_status` |
 | 多媒体 | `image` | `image_view` |
@@ -370,7 +400,7 @@ export ONESSH_COMMAND_ENV_KEYS='HTTP_PROXY,HTTPS_PROXY'
 
 ### 路径策略（护栏，不是沙箱）
 
-命令策略看不见文件工具：不开路径策略时，一次 `file_write` 就能写 `~/.ssh/authorized_keys`、`/etc/sudoers.d/…`、`/etc/cron.d/…`。路径策略在 `file_write` / `file_edit` 的 `path` 与 `file_transfer` 的 `dst_path` 真正写入之前判定目标路径；`file_read` 与 `file_transfer` 的源路径没有副作用，不在范围内，`exec` 的工作目录与输出重定向仍交给命令策略。
+命令策略看不见文件工具：不开路径策略时，一次 `file_write` 就能写 `~/.ssh/authorized_keys`、`/etc/sudoers.d/…`、`/etc/cron.d/…`。路径策略在 `file_write` / `file_edit` / `file_upload` 的 `path` 与 `file_transfer` 的 `dst_path` 真正写入之前判定目标路径；`file_read` 与 `file_transfer` 的源路径没有副作用，不在范围内，`exec` 的工作目录与输出重定向仍交给命令策略。
 
 | 档位 | 行为 |
 |---|---|

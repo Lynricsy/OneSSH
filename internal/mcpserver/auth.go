@@ -12,9 +12,10 @@ import (
 
 type principalKey struct{}
 type Principal struct {
-	Token store.Token
-	Hosts map[string]store.Host
-	Store *store.Store
+	Token    store.Token
+	Hosts    map[string]store.Host
+	Store    *store.Store
+	resource string
 	// commandPolicy 是令牌策略在本次请求内的编译缓存：Bearer 中间件装载时编译一次，
 	// policyActive / commandDenial / envDenial 直接复用，不再各自重复编译同一批正则。
 	// nil 表示未经中间件装载（测试手工构造的 Principal），调用方退回现场编译。
@@ -51,7 +52,7 @@ func Bearer(st *store.Store, resolve ResourceResolver, next http.Handler) http.H
 		if err != nil {
 			policy = cmdpolicy.DenyAll()
 		}
-		ctx := context.WithValue(r.Context(), principalKey{}, Principal{Token: token, Hosts: allowed, Store: st, commandPolicy: &policy})
+		ctx := context.WithValue(r.Context(), principalKey{}, Principal{Token: token, Hosts: allowed, Store: st, resource: resource, commandPolicy: &policy})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

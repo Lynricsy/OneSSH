@@ -31,16 +31,25 @@ func (s *Server) writeTarget(ctx context.Context, host, file string, inPlace boo
 	if err != nil {
 		return "", errorResult(err.Error())
 	}
+	target, reason := s.resolveWriteTarget(client, file)
+	if reason != "" {
+		return "", policyDenied(ctx, "路径策略", reason)
+	}
+	if inPlace {
+		return target.Real, nil
+	}
+	return target.Entry, nil
+}
+
+// 上传跨越两次请求，即使策略关闭也要固定签发时实际替换的目录项。
+func (s *Server) resolveWriteTarget(client files.RemoteFS, file string) (files.Target, string) {
 	target, err := files.ResolveTarget(client, file, s.pathPolicy.NeedsHome())
 	if err != nil {
-		return "", policyDenied(ctx, "路径策略", "无法确认目标在远端的真实路径（"+err.Error()+"），按拒绝处理")
+		return files.Target{}, "无法确认目标在远端的真实路径（" + err.Error() + "），按拒绝处理"
 	}
 	rule, matched, denied := s.pathPolicy.Check([]string{target.Path, target.Real, target.Entry}, target.Homes)
 	if !denied {
-		if inPlace {
-			return target.Real, nil
-		}
-		return target.Entry, nil
+		return target, ""
 	}
 	reason := fmt.Sprintf("路径策略拒绝规则命中：%s（目标 %s", rule, target.Path)
 	switch matched {
@@ -50,5 +59,5 @@ func (s *Server) writeTarget(ctx context.Context, host, file string, inPlace boo
 	default:
 		reason += "，实际改写的目录项 " + matched
 	}
-	return "", policyDenied(ctx, "路径策略", reason+"）")
+	return files.Target{}, reason + "）"
 }
