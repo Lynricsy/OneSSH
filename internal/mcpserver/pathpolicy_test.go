@@ -149,7 +149,7 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 	h.createToken(t, "path-policy", "secret-path-policy", cmdpolicy.TokenPolicy{})
 	session := h.connectBearer(t, ctx, "secret-path-policy")
 
-	for _, tc := range []struct {
+	cases := []struct {
 		name string
 		tool string
 		args map[string]any
@@ -160,9 +160,11 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 		{"~ 规则", "file_write", map[string]any{"host": "box", "path": "~/.ssh/authorized_keys", "content": "x"}, "~/.ssh/authorized_keys"},
 		{"file_edit", "file_edit", map[string]any{"host": "box", "path": root + "/tmp/x/ssh/k", "edits": []map[string]string{{"old_text": "a", "new_text": "b"}}}, "真实路径"},
 		{"file_transfer 目标", "file_transfer", map[string]any{"src_host": "box", "src_path": "/etc/hostname", "dst_host": "box", "dst_path": root + "/tmp/x/ssh/k"}, "真实路径"},
+		{"file_upload 签发", "file_upload", map[string]any{"host": "box", "path": root + "/tmp/x/ssh/k"}, "真实路径"},
 		{"父目录与末级都是链接", "file_write", map[string]any{"host": "box", "path": root + "/tmp/x/ssh/authorized_keys2", "content": "x"}, "实际改写的目录项 " + protectedLink},
 		{"file_transfer 父目录与末级都是链接", "file_transfer", map[string]any{"src_host": "box", "src_path": decoy, "dst_host": "box", "dst_path": root + "/tmp/x/ssh/authorized_keys2"}, "实际改写的目录项 " + protectedLink},
-	} {
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			text := toolText(callTool(t, ctx, session, tc.tool, tc.args))
 			if !strings.Contains(text, "网关路径策略拒绝了本次调用") || !strings.Contains(text, tc.want) {
@@ -179,8 +181,8 @@ func TestPathPolicyDeniesProtectedWrites(t *testing.T) {
 	if data, _ := os.ReadFile(decoy); string(data) != "decoy" {
 		t.Fatalf("链接目标不应被改写: %q", data)
 	}
-	if n := countRows(t, h, `SELECT count(*) FROM audit WHERE outcome=? AND deny_reason LIKE '路径策略%'`, store.AuditOutcomeDenied); n != 7 {
-		t.Fatalf("路径策略拒绝应落成 7 条 denied 审计，实际 %d", n)
+	if n := countRows(t, h, `SELECT count(*) FROM audit WHERE outcome=? AND deny_reason LIKE '路径策略%'`, store.AuditOutcomeDenied); n != len(cases) {
+		t.Fatalf("路径策略拒绝应落成 %d 条 denied 审计，实际 %d", len(cases), n)
 	}
 
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "file_write", Arguments: map[string]any{"host": "box", "path": "notes/ok.txt", "content": "ok"}})

@@ -76,7 +76,7 @@ func toolUIMeta(t *testing.T, tool *mcp.Tool) map[string]any {
 	return ui
 }
 
-// 每新增一个工具就必须为它配一张卡片，否则同一个服务器里会出现「有的工具有 UI、有的没有」的割裂体验。
+// 含一次性凭据的上传结果不能交给卡片，其他工具仍应各有一张卡片。
 func TestAppBindingsCoverEveryTool(t *testing.T) {
 	session := newAppTestSession(t, "", true)
 	tools := listAppTools(t, session)
@@ -90,6 +90,16 @@ func TestAppBindingsCoverEveryTool(t *testing.T) {
 			t.Errorf("绑定表里的 %s 并未注册为工具", binding.Tool)
 		}
 	}
+	upload := tools["file_upload"]
+	if upload == nil || bound["file_upload"] {
+		t.Fatal("file_upload 应注册为无卡片的工具")
+	}
+	ui := toolUIMeta(t, upload)
+	if ui["resourceUri"] != nil || upload.Meta[appLegacyTemplateKey] != nil ||
+		upload.Meta[appLegacyAccessibleKey] != false || strings.Join(metaStrings(ui["visibility"]), ",") != "model" {
+		t.Fatalf("上传凭据不得暴露给卡片：%#v", upload.Meta)
+	}
+	delete(tools, "file_upload")
 	for name := range tools {
 		if !bound[name] {
 			t.Errorf("工具 %s 没有对应的卡片绑定", name)
@@ -101,6 +111,7 @@ func TestAppsExposeResourceForEveryTool(t *testing.T) {
 	session := newAppTestSession(t, "https://ssh.example.com", true)
 	tools := listAppTools(t, session)
 	resources := listAppResources(t, session)
+	delete(tools, "file_upload")
 	if len(resources) != len(tools) {
 		t.Fatalf("资源数 = %d，工具数 = %d，应当一一对应", len(resources), len(tools))
 	}
@@ -274,6 +285,7 @@ func TestLegacyWidgetResourceServesSkybridgeMIME(t *testing.T) {
 	session := newAppTestSession(t, "https://ssh.example.com", true)
 	tools := listAppTools(t, session)
 	standard := listAppResources(t, session)
+	delete(tools, "file_upload")
 	if len(standard) != len(tools) {
 		t.Fatalf("resources/list = %d，应仍只列标准资源 %d 条", len(standard), len(tools))
 	}

@@ -54,7 +54,7 @@ func serverInstructions(disabled toolgroups.Disabled, commandPolicy, pathPolicy 
 		specialized = append(specialized, "搜内容用 grep，找路径用 find")
 	}
 	if on(toolgroups.Files) {
-		specialized = append(specialized, "看目录用 file_list，读文件用 file_read，整文件覆盖用 file_write，局部改写用 file_edit，跨主机复制用 file_transfer")
+		specialized = append(specialized, "看目录用 file_list，读文件用 file_read，整份文本覆盖用 file_write，局部改写用 file_edit，授权主机间复制用 file_transfer")
 	}
 	if on(toolgroups.Monitor) {
 		specialized = append(specialized, "看 CPU/内存/磁盘用 host_status")
@@ -107,7 +107,7 @@ func serverInstructions(disabled toolgroups.Disabled, commandPolicy, pathPolicy 
 		sections = append(sections, policy)
 	}
 	if pathPolicy && on(toolgroups.Files) {
-		sections = append(sections, "【路径策略】网关已启用文件写入路径策略：file_write、file_edit 的 path 与 file_transfer 的 dst_path 会先在远端逐级解析符号链接，字面路径或真实路径命中管理员配置的受保护路径时直接拒绝，返回“网关路径策略拒绝了本次调用”。这是策略拦截，不是主机连不上；原样重试不会成功，也不要改用符号链接、.. 或其他别名路径去写同一个位置，应告知用户由管理员处理。")
+		sections = append(sections, "【路径策略】网关已启用文件写入路径策略：file_write、file_edit、file_upload 的 path 与 file_transfer 的 dst_path 会先在远端逐级解析符号链接，字面路径或真实路径命中管理员配置的受保护路径时直接拒绝，返回“网关路径策略拒绝了本次调用”。这是策略拦截，不是主机连不上；原样重试不会成功，也不要改用符号链接、.. 或其他别名路径去写同一个位置，应告知用户由管理员处理。")
 	}
 
 	var care []string
@@ -116,6 +116,7 @@ func serverInstructions(disabled toolgroups.Disabled, commandPolicy, pathPolicy 
 	}
 	if on(toolgroups.Files) {
 		care = append(care, "file_edit 传上一次 file_read 返回的 expected_sha256 开启乐观锁，避免覆盖他人的并发修改；file_write 是整文件覆盖，改配置优先 file_edit。")
+		care = append(care, "上传本机文件用 file_upload，再在本机向同源 upload_url 发 PUT，Authorization: Bearer 使用一次性 upload_token，正文直接发送文件，不要把凭据或文件内容贴进回复。无法在本机发 HTTP 请求时请用户通过 WebUI 上传。")
 	}
 	if on(toolgroups.Exec) {
 		care = append(care, "命令里不要内联明文密码或私钥；所有工具调用都会写入网关审计日志。")

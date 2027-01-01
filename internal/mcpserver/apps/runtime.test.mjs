@@ -194,9 +194,9 @@ test('只读白名单：破坏性工具一律不能从卡片发起', async () =>
   const forbidden = ['exec', 'exec_many', 'job_start', 'job_kill', 'file_write', 'file_edit', 'file_transfer',
     'host_create', 'host_update', 'host_delete', 'host_test', 'host_reset_fingerprint', 'key_generate', 'key_import', 'session_env',
     'memory_remember', 'memory_update', 'memory_forget', 'memory_sleep', 'image_view', 'grep', 'find'];
-  assert.equal(allowed.length + forbidden.length, ALL_TOOLS.length, '白名单与禁用名单应当覆盖全部工具');
+  assert.equal(allowed.length + forbidden.length, ALL_TOOLS.length, '白名单与禁用名单应当覆盖全部有卡片的工具');
   for (const name of allowed) assert.ok(ctx.can(name), name + ' 应当允许卡片回调');
-  for (const name of forbidden) {
+  for (const name of [...forbidden, 'file_upload']) {
     assert.ok(!ctx.can(name), name + ' 有副作用，不该允许卡片回调');
     const before = card.sent.length;
     await assert.rejects(ctx.call(name, {}), new RegExp('.'), name + ' 的调用应当被拒绝');

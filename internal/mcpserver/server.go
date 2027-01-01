@@ -42,6 +42,7 @@ type Server struct {
 	disabledTools toolgroups.Disabled
 	command       *commandPolicy
 	pathPolicy    pathpolicy.Policy
+	uploads       uploadTickets
 }
 
 // Options 收拢 New 的可调参数：按组关闭工具属于实例级配置，再往位置参数上堆会让调用点
@@ -216,19 +217,23 @@ func register[In, Out any](s *Server, tool *mcp.Tool, handler mcp.ToolHandlerFor
 		if raw, e := json.Marshal(out); e == nil {
 			a.BytesOut = int64(len(raw))
 		}
-		if auditErr := s.Store.AddAudit(context.Background(), a); auditErr != nil {
-			log.Printf("写入工具审计失败 (%s): %v", tool.Name, auditErr)
-		}
-		event := map[string]any{"tool": tool.Name, "host": host, "ok": ok, "duration_ms": a.DurationMS}
-		if policyDenial.reason != "" {
-			event["denied"] = true
-		}
-		if summary := callSummary(in); summary != "" {
-			event["summary"] = summary
-		}
-		s.Events.Publish("tool_call", event)
+		s.recordCall(a, callSummary(in))
 		return
 	})
+}
+
+func (s *Server) recordCall(a store.Audit, summary string) {
+	if err := s.Store.AddAudit(context.Background(), a); err != nil {
+		log.Printf("写入工具审计失败 (%s): %v", a.Tool, err)
+	}
+	event := map[string]any{"tool": a.Tool, "host": a.Host.String, "ok": a.OK, "duration_ms": a.DurationMS}
+	if a.Outcome == store.AuditOutcomeDenied {
+		event["denied"] = true
+	}
+	if summary != "" {
+		event["summary"] = summary
+	}
+	s.Events.Publish("tool_call", event)
 }
 
 type auditOutcome interface {

@@ -2,6 +2,12 @@
 
 本文件记录 OneSSH 的重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/)。
 
+## [Unreleased]
+
+### 新增
+
+- MCP `file_upload` 支持从 Agent 本机流式上传文件：申请一次性票据后用 HTTP PUT 直接发送原始字节，无需 Base64 分块。单文件最大 8 GiB，可校验 SHA-256；上传采用替换语义，覆盖时会换 inode，末级符号链接会被替换（[#50](https://github.com/Lynricsy/OneSSH/issues/50)）。
+
 ## [0.2.2] - 2026-12-15
 
 ### 修复
